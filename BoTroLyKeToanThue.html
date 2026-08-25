@@ -1,0 +1,2132 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bộ Trợ Lý Kế Toán &amp; Thuế Tự Động Toàn Diện</title>
+
+<!-- ================= CDN LIBRARIES ================= -->
+<script src="https://cdn.tailwindcss.com"></script>
+<!-- Dùng xlsx-js-style (fork tương thích API của SheetJS) thay vì xlsx.full.min.js gốc,
+     vì bản community của SheetJS KHÔNG hỗ trợ ghi màu nền ô (fill) ra file .xlsx,
+     trong khi yêu cầu tô màu Xanh/Đỏ cảnh báo rủi ro MST bắt buộc phải ghi được style. -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+
+<style>
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: #f1f5f9; }
+  ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+
+  .terminal-box {
+    background: #0f172a;
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    font-family: 'Consolas','Courier New',monospace;
+    font-size: 0.78rem;
+    line-height: 1.55;
+    height: 260px;
+    overflow-y: auto;
+  }
+  .terminal-box div { white-space: pre-wrap; word-break: break-word; }
+
+  .nav-btn { transition: all .15s; }
+  .nav-active { background-color: #059669 !important; color: #fff !important; box-shadow: 0 2px 6px rgba(5,150,105,.35); }
+  .nav-btn:not(.nav-active):hover { background-color: #e2e8f0; }
+
+  .toast-item { animation: slideIn .25s ease-out; }
+  .toast-out { animation: slideOut .25s ease-in forwards; }
+  @keyframes slideIn { from {transform: translateX(120%); opacity:0;} to {transform:translateX(0); opacity:1;} }
+  @keyframes slideOut { from {transform: translateX(0); opacity:1;} to {transform: translateX(120%); opacity:0;} }
+
+  .dropzone { border: 2px dashed #cbd5e1; transition: all .2s; cursor: pointer; }
+  .dropzone-active, .dropzone:hover { border-color: #059669; background-color: #ecfdf5; }
+
+  .step-circle { width: 2.25rem; height: 2.25rem; border-radius: 9999px; display:flex; align-items:center; justify-content:center; font-weight:600; flex-shrink:0; }
+  .step-connector { flex:1; height: 2px; background: #cbd5e1; margin: 0 4px; align-self: center; margin-bottom: 22px; }
+
+  .tab-panel { animation: fadeIn .3s ease; }
+  @keyframes fadeIn { from {opacity:0; transform: translateY(6px);} to {opacity:1; transform: translateY(0);} }
+
+  [contenteditable="true"]:focus { outline: 2px solid #059669; outline-offset: -2px; background: #f0fdf4; }
+
+  .status-pending { background:#f1f5f9; color:#64748b; }
+  .status-processing { background:#eff6ff; color:#2563eb; }
+  .status-done { background:#ecfdf5; color:#059669; }
+  .status-error { background:#fef2f2; color:#dc2626; }
+
+  details > summary { list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+</style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+
+<!-- ================= TOAST CONTAINER ================= -->
+<div id="toast-container" class="fixed top-4 right-4 z-[9999] flex flex-col gap-2 w-[92%] max-w-sm"></div>
+
+<!-- ================= HEADER / NAV ================= -->
+<header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center shrink-0">
+        <i data-lucide="calculator" class="w-6 h-6 text-white"></i>
+      </div>
+      <div>
+        <h1 class="text-base sm:text-lg font-bold text-slate-800 leading-tight">Bộ Trợ Lý Kế Toán &amp; Thuế Tự Động Toàn Diện</h1>
+        <p class="text-xs text-slate-400">All-in-One Accounting &amp; Tax Automation Suite — 100% chạy trên trình duyệt</p>
+      </div>
+    </div>
+    <nav class="flex gap-2 sm:ml-auto flex-wrap">
+      <button id="nav-tab1" onclick="switchTab('tab1')" class="nav-btn nav-active flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-slate-600">
+        <i data-lucide="zap" class="w-4 h-4"></i> Pipeline Hóa Đơn Thuế
+      </button>
+      <button id="nav-tab2" onclick="switchTab('tab2')" class="nav-btn flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-slate-600">
+        <i data-lucide="search" class="w-4 h-4"></i> Tra Cứu MST Excel
+      </button>
+      <button id="nav-tab3" onclick="switchTab('tab3')" class="nav-btn flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-slate-600">
+        <i data-lucide="camera" class="w-4 h-4"></i> OCR Phiếu Nhập Kho
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+
+<!-- =====================================================================
+     TAB 1: PIPELINE 4 BƯỚC
+====================================================================== -->
+<section id="tab1-panel" class="tab-panel">
+  <div class="mb-4 flex items-start gap-3 bg-sky-50 border border-sky-200 text-sky-800 rounded-lg px-4 py-3 text-sm">
+    <i data-lucide="info" class="w-5 h-5 shrink-0 mt-0.5"></i>
+    <div>
+      <p class="font-semibold">Lưu ý quan trọng</p>
+      <p>Cổng hoadondientu.gdt.gov.vn chặn CORS + yêu cầu cookie phiên (chống bot), nên trình duyệt <b>không thể gọi thẳng</b> được — bắt buộc chạy <code>proxy.js</code> đi kèm trên máy bạn trước (xem hướng dẫn ở mục "Cấu hình nâng cao" bên dưới). Proxy chỉ chuyển tiếp request giữa trình duyệt và hoadondientu.gdt.gov.vn/api.vietqr.io, chạy hoàn toàn cục bộ trên máy bạn — MST, mật khẩu, dữ liệu hóa đơn <b>không đi qua bất kỳ máy chủ bên thứ ba nào khác</b>.</p>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+    <!-- LEFT: FORM -->
+    <div class="lg:col-span-2 space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h2 class="font-bold text-slate-800 mb-4 flex items-center gap-2"><i data-lucide="log-in" class="w-5 h-5 text-emerald-600"></i> Bước 1 — Thông tin đăng nhập</h2>
+        <div class="space-y-3">
+          <div>
+            <label class="text-xs font-semibold text-slate-500 uppercase">Mã số thuế (MST)</label>
+            <input id="p1-mst" type="text" placeholder="VD: 0101243150" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500 uppercase">Mật khẩu tài khoản Thuế điện tử</label>
+            <div class="relative mt-1">
+              <input id="p1-password" type="password" placeholder="••••••••" class="w-full border border-slate-300 rounded-lg px-3 py-2 pr-10 text-sm focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none">
+              <button type="button" onclick="togglePasswordField('p1-password', this)" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                <i data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium" id="p1-proxy-status-box">
+            <span class="flex items-center gap-1.5"><i data-lucide="wifi" class="w-3.5 h-3.5"></i> Trạng thái Proxy CORS</span>
+            <span id="p1-proxy-status-text">Đang kiểm tra...</span>
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500 uppercase">Mã xác nhận (Captcha)</label>
+            <div class="mt-1 flex items-center gap-2">
+              <div id="p1-captcha-box" class="border border-slate-300 rounded-lg bg-slate-50 h-11 w-32 flex items-center justify-center text-[10px] text-slate-400 shrink-0 overflow-hidden">Chưa lấy mã</div>
+              <button type="button" id="p1-captcha-refresh-btn" onclick="fetchCaptcha()" title="Lấy / làm mới mã Captcha" class="border border-slate-300 hover:bg-slate-50 rounded-lg h-11 w-11 flex items-center justify-center text-slate-500 shrink-0">
+                <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+              </button>
+              <input id="p1-captcha-value" type="text" placeholder="Nhập mã trong ảnh" autocomplete="off" class="flex-1 min-w-0 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+            </div>
+            <p class="text-[10px] text-slate-400 mt-1">Cổng Thuế yêu cầu captcha khi đăng nhập — bấm nút <i data-lucide="refresh-cw" class="w-2.5 h-2.5 inline"></i> để lấy/đổi mã (cần Proxy CORS đang chạy, xem trạng thái ở trên).</p>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="text-xs font-semibold text-slate-500 uppercase">Từ ngày</label>
+              <input id="p1-from-date" type="date" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+            </div>
+            <div>
+              <label class="text-xs font-semibold text-slate-500 uppercase">Đến ngày</label>
+              <input id="p1-to-date" type="date" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
+            </div>
+          </div>
+
+          <details class="border border-slate-200 rounded-lg">
+            <summary class="px-3 py-2 text-xs font-semibold text-slate-500 cursor-pointer select-none flex items-center gap-1"><i data-lucide="settings-2" class="w-3.5 h-3.5"></i> Cấu hình nâng cao</summary>
+            <div class="p-3 pt-0 space-y-2">
+              <div>
+                <label class="text-[11px] text-slate-500">API Base URL (ghi đè khi dùng Proxy CORS nội bộ)</label>
+                <input id="p1-api-base" type="text" placeholder="https://hoadondientu.gdt.gov.vn" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-emerald-500">
+                <p class="text-[10px] text-slate-400 mt-1">Bắt buộc chạy qua Proxy để lấy Captcha & đăng nhập (cổng Thuế chặn CORS + cần cookie phiên). Chạy file <code class="bg-slate-100 px-1 rounded">proxy.js</code> đi kèm (lệnh <code class="bg-slate-100 px-1 rounded">node proxy.js</code>) rồi dán <code class="bg-slate-100 px-1 rounded">http://localhost:8787</code> vào đây trước khi bấm "Lấy mã Captcha".</p>
+              </div>
+              <div>
+                <label class="text-[11px] text-slate-500">Delay khi tra soát MST (ms)</label>
+                <input id="p1-mst-delay" type="number" value="1500" min="200" step="100" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-emerald-500">
+              </div>
+            </div>
+          </details>
+
+          <label class="flex items-center gap-2 text-xs text-slate-600 select-none">
+            <input id="p1-excel-only" type="checkbox" class="rounded">
+            Chỉ lấy Bảng Kê Excel (bỏ qua tải XML/HTML gốc — nhanh hơn nhiều, không tải ZIP)
+          </label>
+
+          <div>
+            <label class="flex items-center gap-2 text-xs text-slate-600 select-none">
+              <input id="p1-folder-save" type="checkbox" class="rounded">
+              Lưu trực tiếp vào thư mục trên máy (bỏ qua hóa đơn đã tải sẵn — chỉ Chrome/Edge)
+            </label>
+            <div id="p1-folder-picker-row" class="hidden mt-1.5 flex items-center gap-2">
+              <button type="button" id="p1-folder-pick-btn" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1">
+                <i data-lucide="folder-open" class="w-3.5 h-3.5"></i> Chọn thư mục
+              </button>
+              <span id="p1-folder-name-label" class="text-xs text-slate-500">Chưa chọn thư mục</span>
+            </div>
+          </div>
+
+          <button id="p1-run-btn" onclick="runPipeline()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-lg flex items-center justify-center gap-2 transition">
+            <i data-lucide="play" class="w-4 h-4"></i> Bắt đầu chạy Pipeline Tự Động
+          </button>
+        </div>
+      </div>
+
+      <div id="p1-summary" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h3 class="font-bold text-slate-800 mb-3 flex items-center gap-2"><i data-lucide="bar-chart-3" class="w-5 h-5 text-emerald-600"></i> Kết quả tổng hợp</h3>
+        <div class="grid grid-cols-2 gap-3 text-sm">
+          <div class="bg-emerald-50 rounded-lg p-3"><p class="text-slate-500 text-xs">HĐ Đầu vào</p><p id="p1-sum-in" class="text-xl font-bold text-emerald-700">0</p></div>
+          <div class="bg-sky-50 rounded-lg p-3"><p class="text-slate-500 text-xs">HĐ Đầu ra</p><p id="p1-sum-out" class="text-xl font-bold text-sky-700">0</p></div>
+          <div class="bg-slate-50 rounded-lg p-3"><p class="text-slate-500 text-xs">MST đối tác</p><p id="p1-sum-mst" class="text-xl font-bold text-slate-700">0</p></div>
+          <div class="bg-red-50 rounded-lg p-3"><p class="text-slate-500 text-xs">MST rủi ro</p><p id="p1-sum-risk" class="text-xl font-bold text-red-700">0</p></div>
+        </div>
+        <button id="p1-redownload-btn" class="mt-4 w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2 rounded-lg flex items-center justify-center gap-2 text-sm">
+          <i data-lucide="download" class="w-4 h-4"></i> Tải lại file kết quả
+        </button>
+      </div>
+    </div>
+
+    <!-- RIGHT: STEPPER + TERMINAL -->
+    <div class="lg:col-span-3 space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h2 class="font-bold text-slate-800 mb-5">Tiến trình Pipeline (4 bước)</h2>
+        <div class="flex items-start mb-5" id="p1-stepper">
+          <div id="step-1" class="flex flex-col items-center text-center" style="width:22%">
+            <div class="step-circle bg-slate-200 text-slate-500"><i data-lucide="circle" class="w-4 h-4"></i></div>
+            <p class="text-[11px] mt-1.5 text-slate-500 font-medium leading-tight">Đăng nhập &amp;<br>Lấy dữ liệu</p>
+          </div>
+          <div class="step-connector"></div>
+          <div id="step-2" class="flex flex-col items-center text-center" style="width:22%">
+            <div class="step-circle bg-slate-200 text-slate-500"><i data-lucide="circle" class="w-4 h-4"></i></div>
+            <p class="text-[11px] mt-1.5 text-slate-500 font-medium leading-tight">Phân loại &amp;<br>Đóng gói ZIP</p>
+          </div>
+          <div class="step-connector"></div>
+          <div id="step-3" class="flex flex-col items-center text-center" style="width:22%">
+            <div class="step-circle bg-slate-200 text-slate-500"><i data-lucide="circle" class="w-4 h-4"></i></div>
+            <p class="text-[11px] mt-1.5 text-slate-500 font-medium leading-tight">Lập Bảng Kê<br>Excel</p>
+          </div>
+          <div class="step-connector"></div>
+          <div id="step-4" class="flex flex-col items-center text-center" style="width:22%">
+            <div class="step-circle bg-slate-200 text-slate-500"><i data-lucide="circle" class="w-4 h-4"></i></div>
+            <p class="text-[11px] mt-1.5 text-slate-500 font-medium leading-tight">Tra soát<br>Rủi ro MST</p>
+          </div>
+        </div>
+        <div class="w-full bg-slate-200 rounded-full h-2.5 mb-1.5 overflow-hidden">
+          <div id="p1-progress-bar" class="bg-emerald-600 h-2.5 rounded-full transition-all duration-300" style="width:0%"></div>
+        </div>
+        <p id="p1-progress-text" class="text-xs text-slate-500 text-right mb-4">Sẵn sàng</p>
+
+        <h3 class="text-sm font-semibold text-slate-600 mb-2 flex items-center gap-2"><i data-lucide="terminal" class="w-4 h-4"></i> Nhật ký xử lý</h3>
+        <div id="log-tab1" class="terminal-box"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="p1-selection-panel" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm p-5 mt-4">
+    <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+      <h3 class="font-bold text-slate-800">Chọn hóa đơn cần tải XML &amp; đưa vào Bảng Kê (mặc định: đã chọn tất cả)</h3>
+      <div class="flex gap-2 items-center text-sm">
+        <span id="p1-sel-count" class="text-slate-500 font-medium">0/0 đã chọn</span>
+        <button id="p1-sel-all-btn" class="text-xs bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded">Chọn tất cả</button>
+        <button id="p1-sel-none-btn" class="text-xs bg-slate-100 hover:bg-slate-200 px-2 py-1 rounded">Bỏ chọn tất cả</button>
+      </div>
+    </div>
+    <div id="p1-selection-list" class="overflow-auto max-h-96 border border-slate-200 rounded-lg text-xs"></div>
+    <div class="flex gap-2 mt-3">
+      <button id="p1-sel-continue-btn" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-lg">Tiếp tục với hóa đơn đã chọn</button>
+      <button id="p1-sel-cancel-btn" class="bg-red-50 hover:bg-red-100 text-red-600 font-semibold px-4 rounded-lg text-sm">Hủy</button>
+    </div>
+  </div>
+</section>
+
+<!-- =====================================================================
+     TAB 2: TRA CỨU MST TỪ EXCEL
+====================================================================== -->
+<section id="tab2-panel" class="tab-panel hidden">
+  <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+    <div class="lg:col-span-2 space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h2 class="font-bold text-slate-800 mb-4 flex items-center gap-2"><i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-600"></i> 1. Tải file Excel</h2>
+        <div id="p2-dropzone" class="dropzone rounded-lg p-6 text-center">
+          <i data-lucide="upload-cloud" class="w-8 h-8 mx-auto text-slate-400 mb-2"></i>
+          <p class="text-sm text-slate-500">Kéo thả file Excel vào đây hoặc bấm để chọn</p>
+          <p id="p2-filename-label" class="text-xs text-emerald-600 font-medium mt-1"></p>
+          <input id="p2-file-input" type="file" accept=".xlsx,.xls" class="hidden">
+        </div>
+      </div>
+
+      <div id="p2-config-panel" class="hidden bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+        <h2 class="font-bold text-slate-800 mb-1 flex items-center gap-2"><i data-lucide="sliders-horizontal" class="w-5 h-5 text-emerald-600"></i> 2. Cấu hình tra cứu</h2>
+        <div>
+          <label class="text-xs font-semibold text-slate-500 uppercase">Sheet</label>
+          <select id="p2-sheet-select" onchange="onTab2SheetChange()" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500"></select>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500 uppercase">Cột chứa MST</label>
+          <select id="p2-mst-col" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500"></select>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-semibold text-slate-500 uppercase">Dòng bắt đầu</label>
+            <input id="p2-start-row" type="number" min="1" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+          </div>
+          <div>
+            <label class="text-xs font-semibold text-slate-500 uppercase">Delay (ms)</label>
+            <input id="p2-delay" type="number" value="1000" min="0" step="100" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+          </div>
+        </div>
+        <p class="text-xs font-semibold text-slate-500 uppercase pt-2 border-t border-slate-100">Map cột kết quả</p>
+        <div>
+          <label class="text-[11px] text-slate-500">Tên công ty →</label>
+          <select id="p2-col-name" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-emerald-500"></select>
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-500">Địa chỉ →</label>
+          <select id="p2-col-address" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-emerald-500"></select>
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-500">Cơ quan thuế →</label>
+          <select id="p2-col-taxoffice" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-emerald-500"></select>
+        </div>
+        <div>
+          <label class="text-[11px] text-slate-500">Trạng thái →</label>
+          <select id="p2-col-status" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-emerald-500"></select>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100 space-y-1.5">
+          <label class="flex items-center gap-2 text-xs text-slate-600">
+            <input type="radio" name="p2-overwrite-mode" id="p2-mode-safe" value="safe" checked class="rounded-full">
+            Chỉ điền vào ô trống (an toàn, giữ dữ liệu cũ &amp; tự bỏ qua dòng đã có kết quả)
+          </label>
+          <label class="flex items-center gap-2 text-xs text-slate-600">
+            <input type="radio" name="p2-overwrite-mode" id="p2-mode-overwrite" value="overwrite" class="rounded-full">
+            Ghi đè tất cả ô đã chọn (tra cứu lại toàn bộ)
+          </label>
+        </div>
+
+        <div class="flex gap-2 pt-2">
+          <button id="p2-start-btn" onclick="tab2StartLookup()" class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-lg flex items-center justify-center gap-2 text-sm">
+            <i data-lucide="search" class="w-4 h-4"></i> Bắt đầu tra cứu
+          </button>
+          <button id="p2-stop-btn" onclick="tab2State.stopRequested = true" class="hidden bg-red-100 hover:bg-red-200 text-red-700 font-semibold px-4 rounded-lg text-sm">Dừng</button>
+        </div>
+        <button id="p2-download-btn" class="hidden w-full bg-slate-800 hover:bg-slate-900 text-white font-semibold py-2.5 rounded-lg flex items-center justify-center gap-2 text-sm">
+          <i data-lucide="download" class="w-4 h-4"></i> Tải file Excel kết quả (.xlsx)
+        </button>
+      </div>
+    </div>
+
+    <div class="lg:col-span-3 space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h3 class="font-bold text-slate-800 mb-2">Xem trước dữ liệu</h3>
+        <div id="p2-preview-wrap" class="overflow-auto max-h-64 border border-slate-100 rounded-lg text-slate-600">
+          <p class="text-center text-slate-400 text-sm py-8">Chưa có dữ liệu — vui lòng tải file Excel.</p>
+        </div>
+      </div>
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <div class="w-full bg-slate-200 rounded-full h-2.5 mb-1.5 overflow-hidden">
+          <div id="p2-progress-bar" class="bg-emerald-600 h-2.5 rounded-full transition-all duration-300" style="width:0%"></div>
+        </div>
+        <p id="p2-progress-text" class="text-xs text-slate-500 text-right mb-4">Sẵn sàng</p>
+
+        <div class="grid grid-cols-4 gap-2 mb-4 text-center">
+          <div class="bg-emerald-50 rounded-lg py-2"><p id="p2-count-found" class="text-lg font-bold text-emerald-700">0</p><p class="text-[10px] text-slate-500">Tìm thấy</p></div>
+          <div class="bg-slate-50 rounded-lg py-2"><p id="p2-count-notfound" class="text-lg font-bold text-slate-700">0</p><p class="text-[10px] text-slate-500">Không tìm thấy</p></div>
+          <div class="bg-red-50 rounded-lg py-2"><p id="p2-count-error" class="text-lg font-bold text-red-700">0</p><p class="text-[10px] text-slate-500">Lỗi kết nối</p></div>
+          <div class="bg-sky-50 rounded-lg py-2"><p id="p2-count-skipped" class="text-lg font-bold text-sky-700">0</p><p class="text-[10px] text-slate-500">Bỏ qua (đã có)</p></div>
+        </div>
+
+        <h3 class="text-sm font-semibold text-slate-600 mb-2 flex items-center gap-2"><i data-lucide="terminal" class="w-4 h-4"></i> Nhật ký xử lý</h3>
+        <div id="log-tab2" class="terminal-box"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =====================================================================
+     TAB 3: OCR PHIẾU NHẬP KHO
+====================================================================== -->
+<section id="tab3-panel" class="tab-panel hidden">
+  <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+    <div class="lg:col-span-2 space-y-4">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+        <h2 class="font-bold text-slate-800 mb-1 flex items-center gap-2"><i data-lucide="key-round" class="w-5 h-5 text-emerald-600"></i> 1. Cấu hình AI Vision</h2>
+        <div>
+          <label class="text-xs font-semibold text-slate-500 uppercase">Nhà cung cấp AI</label>
+          <select id="p3-provider" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+            <option value="gemini">Google Gemini</option>
+            <option value="claude">Anthropic Claude</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500 uppercase">API Key</label>
+          <div class="relative mt-1">
+            <input id="p3-api-key" type="password" placeholder="Nhập API Key..." class="w-full border border-slate-300 rounded-lg px-3 py-2 pr-10 text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+            <button type="button" onclick="togglePasswordField('p3-api-key', this)" class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+        <div>
+          <label class="text-xs font-semibold text-slate-500 uppercase">Model</label>
+          <input id="p3-model" type="text" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500">
+        </div>
+        <label class="flex items-center gap-2 text-xs text-slate-500">
+          <input id="p3-remember" type="checkbox" checked class="rounded"> Lưu API Key vào trình duyệt (localStorage)
+        </label>
+        <button id="p3-save-key-btn" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-semibold py-2 rounded-lg text-sm flex items-center justify-center gap-2">
+          <i data-lucide="save" class="w-4 h-4"></i> Lưu cấu hình
+        </button>
+      </div>
+
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <h2 class="font-bold text-slate-800 mb-3 flex items-center gap-2"><i data-lucide="image-plus" class="w-5 h-5 text-emerald-600"></i> 2. Tải ảnh phiếu</h2>
+        <div id="p3-dropzone" class="dropzone rounded-lg p-6 text-center">
+          <i data-lucide="upload-cloud" class="w-8 h-8 mx-auto text-slate-400 mb-2"></i>
+          <p class="text-sm text-slate-500">Kéo thả ảnh (.png, .jpg) vào đây hoặc bấm để chọn</p>
+          <input id="p3-file-input" type="file" accept="image/png,image/jpeg,image/webp" multiple class="hidden">
+        </div>
+        <div id="p3-image-list" class="grid grid-cols-3 gap-2 mt-3"></div>
+        <button id="p3-process-btn" onclick="tab3ProcessAll()" disabled class="mt-3 w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold py-2.5 rounded-lg flex items-center justify-center gap-2 text-sm">
+          <i data-lucide="sparkles" class="w-4 h-4"></i> Trích xuất dữ liệu bằng AI
+        </button>
+        <div id="log-tab3" class="terminal-box mt-3" style="height:140px;"></div>
+      </div>
+    </div>
+
+    <div class="lg:col-span-3">
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+        <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <h2 class="font-bold text-slate-800 flex items-center gap-2"><i data-lucide="table" class="w-5 h-5 text-emerald-600"></i> 3. Bảng dữ liệu (nhấp vào ô để sửa)</h2>
+          <div class="flex gap-2 flex-wrap">
+            <button id="p3-add-row-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1"><i data-lucide="plus" class="w-3.5 h-3.5"></i> Thêm dòng</button>
+            <button id="p3-copy-btn" disabled class="bg-sky-100 hover:bg-sky-200 disabled:opacity-50 text-sky-700 text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1"><i data-lucide="clipboard-copy" class="w-3.5 h-3.5"></i> Copy</button>
+            <button id="p3-export-btn" disabled class="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1"><i data-lucide="file-down" class="w-3.5 h-3.5"></i> Xuất Excel</button>
+            <button id="p3-clear-btn" class="bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold px-3 py-2 rounded-lg flex items-center gap-1"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Xóa tất cả</button>
+          </div>
+        </div>
+        <div class="overflow-auto max-h-[560px] border border-slate-200 rounded-lg">
+          <table class="w-full text-xs border-collapse">
+            <thead class="sticky top-0 bg-slate-100 z-10">
+              <tr>
+                <th class="border px-2 py-2">STT</th>
+                <th class="border px-2 py-2">Tên công ty</th>
+                <th class="border px-2 py-2">Địa chỉ</th>
+                <th class="border px-2 py-2">Người giao</th>
+                <th class="border px-2 py-2">Ngày tháng</th>
+                <th class="border px-2 py-2">Số phiếu</th>
+                <th class="border px-2 py-2">Hóa đơn số</th>
+                <th class="border px-2 py-2">Tên hàng</th>
+                <th class="border px-2 py-2">ĐVT</th>
+                <th class="border px-2 py-2">Số lượng</th>
+                <th class="border px-2 py-2">Đơn giá</th>
+                <th class="border px-2 py-2">Thành tiền</th>
+                <th class="border px-2 py-2 w-8"></th>
+              </tr>
+            </thead>
+            <tbody id="p3-results-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="text-center text-xs text-slate-400 py-6">Bộ Trợ Lý Kế Toán &amp; Thuế Tự Động Toàn Diện — Xử lý 100% trên trình duyệt của bạn, không lưu trữ dữ liệu trên máy chủ nào khác.</footer>
+
+<script>
+"use strict";
+
+/* =====================================================================
+   GLOBAL UTILITIES
+====================================================================== */
+const $ = (sel, root) => (root || document).querySelector(sel);
+const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+function escapeHtml(str){
+  return String(str === undefined || str === null ? '' : str).replace(/[&<>"']/g, function(m){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+  });
+}
+
+function showToast(message, type, duration){
+  type = type || 'info';
+  duration = duration || 4500;
+  const container = $('#toast-container');
+  const configs = {
+    success: {icon:'check-circle-2', cls:'border-emerald-500 text-emerald-700'},
+    error:   {icon:'x-circle', cls:'border-red-500 text-red-700'},
+    warning: {icon:'alert-triangle', cls:'border-amber-500 text-amber-700'},
+    info:    {icon:'info', cls:'border-sky-500 text-sky-700'}
+  };
+  const cfg = configs[type] || configs.info;
+  const el = document.createElement('div');
+  el.className = 'toast-item flex items-start gap-3 rounded-lg border-l-4 ' + cfg.cls + ' shadow-lg px-4 py-3 bg-white';
+  el.innerHTML = '<i data-lucide="' + cfg.icon + '" class="w-5 h-5 mt-0.5 shrink-0"></i>' +
+    '<div class="text-sm font-medium leading-snug flex-1">' + escapeHtml(message) + '</div>' +
+    '<button class="text-slate-400 hover:text-slate-600 shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>';
+  el.querySelector('button').addEventListener('click', () => el.remove());
+  container.appendChild(el);
+  lucide.createIcons();
+  setTimeout(() => {
+    el.classList.add('toast-out');
+    setTimeout(() => el.remove(), 300);
+  }, duration);
+}
+
+function logTo(containerId, message, level){
+  const el = document.getElementById(containerId);
+  if(!el) return;
+  const colors = {info:'text-slate-300', success:'text-emerald-400', error:'text-red-400', warning:'text-amber-400', cmd:'text-sky-400'};
+  const time = new Date().toLocaleTimeString('vi-VN', {hour12:false});
+  const line = document.createElement('div');
+  line.className = colors[level] || 'text-slate-300';
+  line.textContent = '[' + time + '] ' + message;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+
+function clearLog(containerId){
+  const el = document.getElementById(containerId);
+  if(el) el.innerHTML = '';
+}
+
+function setProgress(barId, textId, percent, label){
+  const bar = document.getElementById(barId);
+  const text = document.getElementById(textId);
+  const p = Math.min(100, Math.max(0, percent));
+  if(bar) bar.style.width = p + '%';
+  if(text) text.textContent = label || (Math.round(p) + '%');
+}
+
+function togglePasswordField(id, btn){
+  const input = document.getElementById(id);
+  const isPwd = input.type === 'password';
+  input.type = isPwd ? 'text' : 'password';
+  btn.innerHTML = '<i data-lucide="' + (isPwd ? 'eye-off' : 'eye') + '" class="w-4 h-4"></i>';
+  lucide.createIcons();
+}
+
+function sanitizeFileName(str){
+  const cleaned = String(str || 'Unknown').replace(/[\\\/:*?"<>|]/g, '_').replace(/\s+/g, '_').trim().slice(0, 120);
+  return cleaned || 'Unknown';
+}
+
+function switchTab(tabName){
+  ['tab1','tab2','tab3'].forEach(function(t){
+    $('#' + t + '-panel').classList.toggle('hidden', t !== tabName);
+    $('#nav-' + t).classList.toggle('nav-active', t === tabName);
+  });
+}
+
+/* =====================================================================
+   TRA SOÁT RỦI RO MST — DÙNG CHUNG CHO TAB 1 (BƯỚC 4) VÀ TAB 2
+====================================================================== */
+
+/* Kiểm tra checksum MST doanh nghiệp Việt Nam (10 số đầu) — chạy offline, tức thì,
+   không giới hạn số lần. Trọng số [31,29,23,19,17,13,7,5,3] áp cho 9 số đầu, chữ số
+   thứ 10 là số kiểm tra: k = 10 - (tổng có trọng số mod 11); k=10→0; k<0→+11.
+   Đã kiểm chứng đúng 9/9 với MST thật lấy từ dữ liệu hóa đơn thực tế trong phiên làm việc.
+   MST 13 số (đơn vị trực thuộc, dạng XXXXXXXXXX-XXX) chỉ kiểm tra 10 số đầu (MST công ty mẹ). */
+function isValidMstChecksum(mst){
+  const digits = String(mst || '').replace(/\D/g, '');
+  if(digits.length !== 10 && digits.length !== 13) return null; // không xác định được định dạng, không chặn
+  const weights = [31,29,23,19,17,13,7,5,3];
+  let sum = 0;
+  for(let i = 0; i < 9; i++) sum += parseInt(digits[i], 10) * weights[i];
+  let k = 10 - (sum % 11);
+  if(k < 0) k += 11;
+  if(k === 10) k = 0;
+  return k === parseInt(digits[9], 10);
+}
+
+/* Bộ nhớ đệm kết quả tra cứu MST (localStorage) — MST đã tra thành công trong vòng
+   MST_CACHE_TTL_MS gần nhất sẽ dùng lại ngay, KHÔNG gọi VietQR nữa. Giúp giảm mạnh số
+   lần thực sự cần gọi API khi đối tác lặp lại giữa các lần chạy Pipeline/nhiều tháng.
+   KHÔNG cache các lần tra cứu lỗi (VD hết hạn mức) vì đó là lỗi tạm thời, cần thử lại. */
+const MST_CACHE_LS_KEY = 'mst_risk_cache_v1';
+const MST_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 ngày
+let mstCache = null;
+function loadMstCache(){
+  if(mstCache) return mstCache;
+  try { mstCache = JSON.parse(localStorage.getItem(MST_CACHE_LS_KEY)) || {}; }
+  catch(e){ mstCache = {}; }
+  return mstCache;
+}
+function getCachedMstInfo(mst){
+  const cache = loadMstCache();
+  const entry = cache[mst];
+  if(!entry) return null;
+  if(Date.now() - entry.ts > MST_CACHE_TTL_MS) return null;
+  return entry.info;
+}
+function setCachedMstInfo(mst, info){
+  const cache = loadMstCache();
+  cache[mst] = { info: info, ts: Date.now() };
+  try { localStorage.setItem(MST_CACHE_LS_KEY, JSON.stringify(cache)); } catch(e){ /* localStorage đầy — bỏ qua, không chặn app */ }
+}
+
+/* Nguồn dự phòng khi VietQR lỗi — esgoo.net CHỈ có tên/địa chỉ, KHÔNG có trạng thái
+   hoạt động (đã kiểm chứng thực tế), nên chỉ dùng để đỡ trống tên/địa chỉ, KHÔNG được
+   coi là "đã xác nhận an toàn". Trả về null nếu esgoo cũng lỗi (không throw, best-effort). */
+async function fetchEsgooFallback(mst){
+  try {
+    const res = await fetch('https://esgoo.net/api-mst/' + encodeURIComponent(mst) + '.htm');
+    if(!res.ok) return null;
+    const json = await res.json();
+    if(json && json.error === 0 && json.data){
+      return { name: json.data.ten || '', address: json.data.dc || '' };
+    }
+  } catch(err){ /* im lặng bỏ qua, đây chỉ là nguồn dự phòng */ }
+  return null;
+}
+
+async function checkMstRisk(mst, maxRetries){
+  if(maxRetries === undefined) maxRetries = 2;
+  const checksumValid = isValidMstChecksum(mst);
+  if(checksumValid === false){
+    return {status:'MST không hợp lệ', warning:'Sai định dạng/checksum MST — có thể do gõ nhầm', risky:true, name:'', address:'', taxOffice:''};
+  }
+  const cached = getCachedMstInfo(mst);
+  if(cached) return Object.assign({}, cached, {fromCache: true});
+  let res;
+  let lastErr;
+  for(let attempt = 0; attempt <= maxRetries; attempt++){
+    try {
+      res = await fetch('https://api.vietqr.io/v2/business/' + encodeURIComponent(mst));
+      lastErr = null;
+      break;
+    } catch(err){
+      lastErr = err;
+      if(attempt < maxRetries) await sleep(1500 * (attempt + 1));
+    }
+  }
+  if(lastErr){
+    // fetch() bị trình duyệt chặn (không đọc được response) — thường gặp khi VietQR trả lỗi 429
+    // "vượt hạn mức tra cứu miễn phí" mà KHÔNG kèm header CORS, khiến trình duyệt coi là bị chặn.
+    // Không cache kết quả này (KHÔNG gọi setCachedMstInfo) — vì trạng thái hoạt động thật sự
+    // chưa xác nhận được, cần thử tra cứu lại VietQR ở lần chạy sau, không lấy tạm bợ làm vĩnh viễn.
+    const fallback = await fetchEsgooFallback(mst);
+    return {
+      status: 'Không xác định (VietQR lỗi hạn mức)',
+      warning: 'Không xác nhận được trạng thái hoạt động — cần tự kiểm tra thủ công. ' + (fallback ? '(Tên/địa chỉ lấy từ nguồn dự phòng)' : ''),
+      risky: true,
+      name: fallback ? fallback.name : '',
+      address: fallback ? fallback.address : '',
+      taxOffice: ''
+    };
+  }
+  if(!res.ok){
+    if((res.status === 429 || res.status >= 500) && maxRetries > 0){
+      await sleep(1000);
+      return checkMstRisk(mst, maxRetries - 1);
+    }
+    return {status:'Không tìm thấy', warning:'MST không hợp lệ hoặc không tồn tại (HTTP ' + res.status + ')', risky:true, name:'', address:'', taxOffice:''};
+  }
+  let json;
+  try {
+    json = await res.json();
+  } catch(err){
+    const fallback = await fetchEsgooFallback(mst);
+    return {
+      status: 'Không xác định (VietQR phản hồi lỗi định dạng)',
+      warning: 'Không xác nhận được trạng thái hoạt động — cần tự kiểm tra thủ công.',
+      risky: true,
+      name: fallback ? fallback.name : '',
+      address: fallback ? fallback.address : '',
+      taxOffice: ''
+    };
+  }
+  if(json && json.code === '00' && json.data){
+    const d = json.data;
+    const rawStatus = (d.status || d.state || d.tinhTrangHoatDong || '').toString().trim();
+    const negativeKeywords = ['ngừng','tạm nghỉ','bỏ','đóng mst','không hoạt động','khóa','giải thể','chấm dứt'];
+    const lower = rawStatus.toLowerCase();
+    const isRisky = rawStatus ? negativeKeywords.some(function(k){ return lower.indexOf(k) !== -1; }) : false;
+    const info = {
+      status: rawStatus || 'Đang hoạt động',
+      warning: isRisky ? rawStatus : '',
+      risky: isRisky,
+      name: d.name || d.tenDoanhNghiep || '',
+      address: d.address || d.diaChi || '',
+      taxOffice: d.taxOffice || d.coQuanThue || d.managementUnit || ''
+    };
+    setCachedMstInfo(mst, info);
+    return info;
+  }
+  const notFoundInfo = {status:'Không tìm thấy', warning: (json && json.desc) || 'MST không tồn tại trong dữ liệu tra cứu', risky:true, name:'', address:'', taxOffice:''};
+  setCachedMstInfo(mst, notFoundInfo);
+  return notFoundInfo;
+}
+
+/* =====================================================================
+   TAB 1 — PIPELINE HÓA ĐƠN THUẾ
+====================================================================== */
+let tab1State = { lastZipBlob:null, lastZipName:'', captchaKey:null, folderHandle:null };
+
+/* =====================================================================
+   LƯU TRỰC TIẾP VÀO THƯ MỤC TRÊN MÁY (File System Access API — chỉ Chrome/Edge)
+====================================================================== */
+const fsAccessSupported = typeof window.showDirectoryPicker === 'function';
+
+function initFolderSaveUI(){
+  const checkbox = $('#p1-folder-save');
+  const pickerRow = $('#p1-folder-picker-row');
+  if(!fsAccessSupported){
+    checkbox.disabled = true;
+    checkbox.parentElement.title = 'Trình duyệt này không hỗ trợ (chỉ Chrome/Edge phiên bản mới).';
+    checkbox.parentElement.classList.add('opacity-50', 'cursor-not-allowed');
+    return;
+  }
+  checkbox.addEventListener('change', function(){
+    pickerRow.classList.toggle('hidden', !checkbox.checked);
+  });
+  $('#p1-folder-pick-btn').addEventListener('click', async function(){
+    try {
+      tab1State.folderHandle = await window.showDirectoryPicker();
+      $('#p1-folder-name-label').textContent = 'Đã chọn: ' + tab1State.folderHandle.name;
+      showToast('Đã chọn thư mục lưu: ' + tab1State.folderHandle.name, 'success');
+    } catch(err){
+      if(err.name !== 'AbortError') showToast('Không chọn được thư mục: ' + err.message, 'error');
+    }
+  });
+}
+
+async function fsGetNestedDir(rootHandle, pathParts){
+  let handle = rootHandle;
+  for(const part of pathParts){
+    handle = await handle.getDirectoryHandle(sanitizeFileName(part), {create: true});
+  }
+  return handle;
+}
+
+async function fsFileExists(dirHandle, name){
+  try {
+    await dirHandle.getFileHandle(name, {create: false});
+    return true;
+  } catch(err){
+    return false;
+  }
+}
+
+async function fsWriteFile(dirHandle, name, content){
+  const fileHandle = await dirHandle.getFileHandle(name, {create: true});
+  const writable = await fileHandle.createWritable();
+  await writable.write(content);
+  await writable.close();
+}
+
+function getGdtBase(){
+  const el = $('#p1-api-base');
+  const v = el ? el.value.trim() : '';
+  return v || 'https://hoadondientu.gdt.gov.vn';
+}
+
+async function fetchCaptcha(){
+  const box = $('#p1-captcha-box');
+  const refreshBtn = $('#p1-captcha-refresh-btn');
+  refreshBtn.disabled = true;
+  refreshBtn.classList.add('opacity-50');
+  box.innerHTML = '<div class="spinner"></div>';
+  tab1State.captchaKey = null;
+  try {
+    const res = await fetch(getGdtBase() + '/api/captcha', { headers: {'Accept':'application/json'} });
+    if(!res.ok) throw new Error('Máy chủ phản hồi lỗi (mã ' + res.status + ').');
+    const data = await res.json();
+    if(!data || !data.content || !data.key) throw new Error('Phản hồi captcha không đúng định dạng đã biết.');
+    tab1State.captchaKey = data.key;
+    box.innerHTML = data.content;
+    const svg = box.querySelector('svg');
+    if(svg){ svg.style.width = '100%'; svg.style.height = '100%'; }
+    $('#p1-captcha-value').value = '';
+    $('#p1-captcha-value').focus();
+  } catch(err){
+    box.innerHTML = '<span class="text-red-500 text-[10px] px-1 text-center leading-tight">Lỗi tải captcha</span>';
+    showToast('Không lấy được Captcha: ' + err.message + ' — kiểm tra Proxy CORS đã chạy và API Base URL đã trỏ đúng http://localhost:8787 chưa.', 'error', 7000);
+  } finally {
+    refreshBtn.disabled = false;
+    refreshBtn.classList.remove('opacity-50');
+  }
+}
+
+function setStepStatus(stepNum, status){
+  const el = document.getElementById('step-' + stepNum);
+  if(!el) return;
+  const circle = el.querySelector('.step-circle');
+  const classMap = {
+    pending: 'step-circle bg-slate-200 text-slate-500',
+    running: 'step-circle bg-sky-500 text-white',
+    done:    'step-circle bg-emerald-500 text-white',
+    error:   'step-circle bg-red-500 text-white'
+  };
+  circle.className = classMap[status] || classMap.pending;
+  const iconMap = {pending:'circle', running:'loader-2', done:'check', error:'x'};
+  circle.innerHTML = '<i data-lucide="' + iconMap[status] + '" class="w-4 h-4' + (status === 'running' ? ' animate-spin' : '') + '"></i>';
+  lucide.createIcons();
+}
+
+function formatGdtDate(dateStr, endOfDay){
+  const parts = dateStr.split('-');
+  const y = parts[0], m = parts[1], d = parts[2];
+  return d + '/' + m + '/' + y + 'T' + (endOfDay ? '23:59:59' : '00:00:00');
+}
+
+async function gdtLogin(mst, password, captchaKey, captchaValue){
+  const base = getGdtBase();
+  const candidatePaths = [
+    '/api/authenticate',
+    '/api/security-taxpayer/authenticate',
+    '/security-taxpayer/authenticate'
+  ];
+  const payload = JSON.stringify({
+    username: mst, password: password,
+    ckey: captchaKey || '', cvalue: captchaValue || '',
+    captchaKey: captchaKey || '', captcha: captchaValue || ''
+  });
+
+  let lastErrorMsg = null;
+  for(const path of candidatePaths){
+    let res;
+    try {
+      res = await fetch(base + path, {
+        method: 'POST',
+        headers: {'Content-Type':'application/json', 'Accept':'application/json'},
+        body: payload
+      });
+    } catch(err){
+      throw new Error('Không thể kết nối tới máy chủ Thuế (rất có thể do CORS bị chặn hoặc mất mạng). Hãy chạy qua Proxy nội bộ ở mục Cấu hình nâng cao (xem proxy.js).');
+    }
+    if(res.status === 404){
+      lastErrorMsg = 'Không tìm thấy endpoint đăng nhập tại ' + path + ' (404).';
+      continue; // thử candidate tiếp theo
+    }
+    let data;
+    const rawText = await res.text();
+    try { data = rawText ? JSON.parse(rawText) : null; } catch(err){ data = null; }
+
+    if(!res.ok){
+      const serverMsg = (data && (data.message || data.error || data.error_description)) || rawText.slice(0, 200) || ('mã ' + res.status);
+      if(res.status === 401 || res.status === 400) throw new Error('Đăng nhập thất bại: ' + serverMsg);
+      throw new Error('Máy chủ Thuế phản hồi lỗi (mã ' + res.status + '): ' + serverMsg);
+    }
+    const token = (data && (data.token || data.access_token || data.accessToken)) || (typeof data === 'string' ? data : null);
+    if(!token){
+      throw new Error('Đăng nhập có phản hồi OK nhưng không tìm thấy Token. Nội dung trả về: ' + rawText.slice(0, 300));
+    }
+    return token;
+  }
+  throw new Error((lastErrorMsg || 'Không gọi được endpoint đăng nhập nào.') + ' Cấu trúc API của cổng Thuế có thể đã thay đổi — cần cập nhật lại đường dẫn đăng nhập trong mã nguồn.');
+}
+
+/* Chuyển "YYYY-MM-DDTHH:mm:ssZ" (định dạng server trả về) sang "DD/MM/YYYYTHH:mm:ss"
+   (định dạng server yêu cầu khi lọc) — dùng để dựng "con trỏ" phân trang theo ngày. */
+function isoToGdtSearchDate(isoStr){
+  const d = new Date(isoStr);
+  const pad = function(n){ return String(n).padStart(2,'0'); };
+  return pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth()+1) + '/' + d.getUTCFullYear() +
+    'T' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds());
+}
+
+/* Chia khoảng [fromDate, toDate] thành các đoạn tối đa maxDays ngày — API của GDT từ chối
+   khoảng tìm kiếm dài hơn 1 tháng ("Khoảng thời gian tìm kiếm không được lớn hơn 1 tháng").
+   Nơi gọi hàm này (gdtFetchInvoices) truyền maxDays=27, không phải 30 — xem lý do ở đó. */
+function splitDateRangeIntoChunks(fromDate, toDate, maxDays){
+  const chunks = [];
+  let curStart = new Date(fromDate + 'T00:00:00');
+  const end = new Date(toDate + 'T00:00:00');
+  while(curStart <= end){
+    const curEnd = new Date(curStart.getTime() + (maxDays - 1) * 86400000);
+    const chunkEnd = curEnd > end ? end : curEnd;
+    const fmt = function(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+    chunks.push({ from: fmt(curStart), to: fmt(chunkEnd) });
+    curStart = new Date(chunkEnd.getTime() + 86400000);
+  }
+  return chunks;
+}
+
+async function gdtFetchInvoicesForRange(token, fromDate, toDate, type, onLog){
+  const base = getGdtBase();
+  const path = type === 'purchase' ? '/api/query/invoices/purchase' : '/api/query/invoices/sold';
+  const pageSize = 50; // size > ~50 khiến server trả lỗi 500 (đã kiểm chứng thực tế)
+  const seenIds = new Set();
+  const all = [];
+  let upperBound = formatGdtDate(toDate, true);
+  const lowerBound = formatGdtDate(fromDate, false);
+
+  while(true){
+    const search = 'tdlap=ge=' + lowerBound + ';tdlap=le=' + upperBound;
+    const url = base + path + '?sort=tdlap:desc&size=' + pageSize + '&search=' + encodeURIComponent(search);
+    let res;
+    let retries = 0;
+    while(true){
+      try {
+        res = await fetch(url, {headers:{'Authorization':'Bearer ' + token, 'Accept':'application/json'}});
+      } catch(err){
+        throw new Error('Lỗi kết nối / CORS khi lấy danh sách hóa đơn ' + (type === 'purchase' ? 'đầu vào' : 'đầu ra') + '.');
+      }
+      if(res.status === 429 && retries < 5){
+        retries++;
+        const backoff = 2000 * retries;
+        if(onLog) onLog('  ⏳ Bị giới hạn tốc độ (429) từ máy chủ Thuế, chờ ' + (backoff/1000) + 's rồi thử lại (lần ' + retries + ')...');
+        await sleep(backoff);
+        continue;
+      }
+      break;
+    }
+    if(!res.ok){
+      let serverMsg = '';
+      try { const errJson = await res.json(); serverMsg = errJson.message || ''; } catch(e){}
+      if(res.status === 401) throw new Error('Token hết hạn hoặc không hợp lệ khi lấy danh sách hóa đơn.');
+      throw new Error('Lỗi lấy danh sách hóa đơn (mã ' + res.status + ')' + (serverMsg ? ': ' + serverMsg : '') + '.');
+    }
+    const data = await res.json();
+    const list = data.datas || data.data || data.content || [];
+    let newCount = 0;
+    list.forEach(function(item){
+      if(item.id && seenIds.has(item.id)) return;
+      if(item.id) seenIds.add(item.id);
+      all.push(item);
+      newCount++;
+    });
+    const total = (typeof data.total === 'number') ? data.total : all.length;
+    if(onLog) onLog('  [' + fromDate + ' → ' + toDate + '] Đã tải ' + all.length + '/' + total + ' hóa đơn (' + (type === 'purchase' ? 'đầu vào' : 'đầu ra') + ')...');
+
+    if(list.length < pageSize || newCount === 0) break; // hết dữ liệu trong đoạn ngày này
+    const lastItem = list[list.length - 1];
+    if(!lastItem.tdlap) break;
+    upperBound = isoToGdtSearchDate(lastItem.tdlap);
+    await sleep(600); // tránh bị chặn tốc độ (429) từ máy chủ Thuế — đã kiểm chứng thực tế
+  }
+  return all;
+}
+
+async function gdtFetchInvoices(token, fromDate, toDate, type, onLog){
+  // Chia 27 ngày/đoạn (không phải 30) vì server tính "1 tháng" theo kiểu cộng lịch
+  // (VD 31/01 + 1 tháng = 28/02), nên đoạn 30 ngày cố định có thể vượt giới hạn khi
+  // rơi vào cuối tháng hoặc bao trùm tháng 2 — đã kiểm chứng thực tế.
+  const chunks = splitDateRangeIntoChunks(fromDate, toDate, 27);
+  let all = [];
+  for(const chunk of chunks){
+    if(chunks.length > 1 && onLog) onLog('  Đang xử lý đoạn ngày ' + chunk.from + ' → ' + chunk.to + ' (giới hạn API tối đa 1 tháng/lần)...');
+    const partial = await gdtFetchInvoicesForRange(token, chunk.from, chunk.to, type, onLog);
+    all = all.concat(partial);
+    await sleep(600);
+  }
+  return all;
+}
+
+/* Endpoint xuất XML gốc chính thức — đã xác nhận qua Network tab (header "action: Xuất xml").
+   Trả về 1 file ZIP chứa invoice.xml (bản XML gốc chuẩn Bộ Tài chính) kèm bộ file hiển thị
+   đẹp đi kèm: invoice.html (giao diện hóa đơn để xem/in), details.js, ảnh nền/icon chữ ký.
+   Trả về TOÀN BỘ các file này (không chỉ invoice.xml) để lưu trọn gói vào ZIP kết quả. */
+const INVOICE_BUNDLE_TEXT_EXT = ['.xml', '.html', '.htm', '.js', '.css', '.json', '.txt', '.svg'];
+async function gdtDownloadInvoiceXml(token, inv){
+  const base = getGdtBase();
+  const params = new URLSearchParams({
+    nbmst: inv.nbmst || '',
+    khhdon: inv.khhdon || '',
+    khmshdon: inv.khmshdon || '',
+    shdon: inv.shdon || ''
+  });
+  const url = base + '/api/query/invoices/export-xml?' + params.toString();
+
+  let res;
+  let retries = 0;
+  while(true){
+    try {
+      res = await fetch(url, {headers:{'Authorization':'Bearer ' + token, 'Accept':'application/json, application/zip, */*'}});
+    } catch(err){
+      throw new Error('Lỗi kết nối khi tải gói XML gốc.');
+    }
+    if(res.status === 429 && retries < 3){
+      retries++;
+      await sleep(1500 * retries);
+      continue;
+    }
+    break;
+  }
+  if(!res.ok){
+    throw new Error('Máy chủ Thuế phản hồi lỗi (mã ' + res.status + ') khi tải XML gốc.');
+  }
+  const blob = await res.blob();
+  let innerZip;
+  try {
+    innerZip = await JSZip.loadAsync(blob);
+  } catch(err){
+    throw new Error('Phản hồi không phải file ZIP hợp lệ.');
+  }
+  if(!innerZip.file('invoice.xml')) throw new Error('Không tìm thấy invoice.xml trong gói ZIP tải về.');
+
+  const files = {};
+  for(const name of Object.keys(innerZip.files)){
+    const entry = innerZip.files[name];
+    if(entry.dir) continue;
+    const isText = INVOICE_BUNDLE_TEXT_EXT.some(function(ext){ return name.toLowerCase().endsWith(ext); });
+    files[name] = isText ? await entry.async('string') : await entry.async('uint8array');
+  }
+  return files; // { 'invoice.xml': '...', 'invoice.html': '...', 'details.js': '...', 'sign-check.jpg': Uint8Array, ... }
+}
+
+function buildFallbackXml(inv, direction){
+  function esc(s){
+    return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+'<HoaDonDuLieu note="File du phong - khong tai duoc XML goc tu server, du lieu tong hop tu danh sach tra cuu">\n' +
+'  <ChieuHoaDon>' + direction + '</ChieuHoaDon>\n' +
+'  <NBan><MST>' + esc(inv.nbmst) + '</MST><Ten>' + esc(inv.nbten) + '</Ten><DChi>' + esc(inv.nbdchi) + '</DChi></NBan>\n' +
+'  <NMua><MST>' + esc(inv.nmmst) + '</MST><Ten>' + esc(inv.nmten) + '</Ten><DChi>' + esc(inv.nmdchi) + '</DChi></NMua>\n' +
+'  <TTChung>\n' +
+'    <KHMSHDon>' + esc(inv.khmshdon) + '</KHMSHDon>\n' +
+'    <KHHDon>' + esc(inv.khhdon) + '</KHHDon>\n' +
+'    <SHDon>' + esc(inv.shdon) + '</SHDon>\n' +
+'    <NLap>' + esc(inv.tdlap) + '</NLap>\n' +
+'  </TTChung>\n' +
+'  <TToan>\n' +
+'    <TgTCThue>' + esc(inv.tgtcthue) + '</TgTCThue>\n' +
+'    <TgTThue>' + esc(inv.tgtthue) + '</TgTThue>\n' +
+'    <TgTTTBSo>' + esc(inv.tgtttbso) + '</TgTTTBSo>\n' +
+'  </TToan>\n' +
+'</HoaDonDuLieu>';
+}
+
+async function fetchInvoiceFilesWithFallback(token, inv, direction){
+  try {
+    const files = await gdtDownloadInvoiceXml(token, inv);
+    return {files: files, real: true};
+  } catch(err){
+    return {files: {'invoice.xml': buildFallbackXml(inv, direction)}, real: false};
+  }
+}
+
+function buildInvoiceFileName(inv){
+  let dateStr = '';
+  const tdlap = inv.tdlap || '';
+  if(tdlap.indexOf('/') !== -1){
+    dateStr = tdlap.split('T')[0].split('/').reverse().join('');
+  } else {
+    dateStr = tdlap.replace(/[^0-9]/g, '').slice(0, 8);
+  }
+  const kyHieu = sanitizeFileName(inv.khhdon || 'KH');
+  const soHd = sanitizeFileName(inv.shdon || '0');
+  return (dateStr || 'YYYYMMDD') + '_' + kyHieu + '_' + soHd;
+}
+
+/* Bảng mã "Trạng thái hóa đơn" (trường tthai) — đã kiểm chứng thực tế qua Network tab bằng
+   cách chọn từng lựa chọn trong dropdown "Trạng thái hóa đơn" trên trang chính thức và đối
+   chiếu tham số tthai==N sinh ra: mã 1 ↔ "Hóa đơn mới", mã 6 ↔ "Hóa đơn đã bị hủy" (2 đầu dãy
+   đã xác nhận khớp đúng thứ tự dropdown). Các mã 2-3-4-5 suy ra theo đúng thứ tự liệt kê trong
+   dropdown (chưa kiểm chứng riêng từng mã, nhưng độ tin cậy cao vì 2 đầu mút đã đúng thứ tự). */
+function mapInvoiceStatus(code){
+  const map = {
+    1: 'Hóa đơn mới',
+    2: 'Hóa đơn thay thế',
+    3: 'Hóa đơn điều chỉnh',
+    4: 'Hóa đơn đã bị thay thế',
+    5: 'Hóa đơn đã bị điều chỉnh',
+    6: 'Hóa đơn đã bị hủy'
+  };
+  if(code === undefined || code === null || code === '') return 'Không xác định';
+  return map[code] !== undefined ? map[code] : ('Mã trạng thái: ' + code);
+}
+
+/* Bảng mã "Kết quả kiểm tra" (trường ttxly) — ĐÁNH SỐ TỪ 0 (khác tthai đánh số từ 1).
+   Đã kiểm chứng thực tế 2 điểm: mã 0 ↔ "Cục Thuế đã nhận" (đúng vị trí đầu dropdown), mã 2 ↔
+   "CQT từ chối hóa đơn theo từng lần phát sinh" (đúng vị trí thứ 3) — khớp đúng thứ tự liệt kê,
+   nên các mã còn lại suy theo đúng thứ tự dropdown, độ tin cậy khá nhưng chưa kiểm chứng riêng lẻ. */
+function mapCheckResult(code){
+  const map = {
+    0: 'Cục Thuế đã nhận',
+    1: 'Đang tiến hành kiểm tra điều kiện cấp mã',
+    2: 'CQT từ chối hóa đơn theo từng lần phát sinh',
+    3: 'Hóa đơn đủ điều kiện cấp mã',
+    4: 'Hóa đơn không đủ điều kiện cấp mã',
+    5: 'Đã cấp mã hóa đơn',
+    6: 'Cục Thuế đã nhận không mã',
+    7: 'Đã kiểm tra định kỳ HĐĐT không có mã',
+    8: 'Cục Thuế đã nhận hóa đơn có mã khởi tạo từ máy tính tiền'
+  };
+  if(code === undefined || code === null || code === '') return '';
+  return map[code] !== undefined ? map[code] : ('Mã KQ kiểm tra: ' + code);
+}
+
+function buildRow(stt, loai, inv, partnerMst, partnerName, ownMst){
+  const tthaiCode = inv.tthai; // KHÔNG dự phòng bằng inv.ttxly nữa — 2 trường khác ý nghĩa (đã xác nhận thực tế)
+  const isSelfTransaction = !!(ownMst && partnerMst && partnerMst === ownMst);
+  // Hóa đơn thay thế/điều chỉnh có tham chiếu tới hóa đơn gốc qua các trường này — hiện kèm
+  // theo trạng thái để dễ đối chiếu, dù chưa kiểm chứng độc lập tên trường (suy từ tên trường).
+  const goc = (inv.khhdgoc || inv.shdgoc) ? (' (gốc: ' + [inv.khhdgoc, inv.shdgoc].filter(Boolean).join('-') + ')') : '';
+  return {
+    stt: stt, loai: loai,
+    mauSo: inv.khmshdon || '',
+    kyHieu: inv.khhdon || '',
+    soHd: inv.shdon || '',
+    ngayLap: inv.tdlap || '',
+    tenDoiTac: partnerName,
+    mstDoiTac: partnerMst,
+    diaChi: loai === 'Đầu vào' ? (inv.nbdchi || '') : (inv.nmdchi || ''),
+    tienHang: Number(inv.tgtcthue || 0),
+    tienThue: Number(inv.tgtthue || 0),
+    tongTien: Number(inv.tgtttbso || 0),
+    trangThaiHd: mapInvoiceStatus(tthaiCode) + goc,
+    tthaiCode: tthaiCode,
+    ketQuaKiemTra: mapCheckResult(inv.ttxly),
+    trangThaiMst: '',
+    canhBao: isSelfTransaction ? '⚠ GIAO DỊCH NỘI BỘ — MST đối tác trùng MST công ty bạn!' : '',
+    risky: isSelfTransaction,
+    isSelfTransaction: isSelfTransaction
+  };
+}
+
+function thinBorderAll(){
+  const side = {style:'thin', color:{rgb:'FFCBD5E1'}};
+  return {top:side, bottom:side, left:side, right:side};
+}
+
+/* Loại khỏi Tổng Cộng: "Đã bị hủy" (6, chắc chắn — đã kiểm chứng mã) và "Đã bị thay thế" (4,
+   suy luận kế toán — hóa đơn thay thế mới đã có mặt riêng trong danh sách với giá trị đúng,
+   giữ cả 2 sẽ tính trùng). "Đã bị điều chỉnh" (5) KHÔNG loại trừ vì hóa đơn điều chỉnh chỉ
+   cộng/trừ chênh lệch — theo thông lệ kế toán VN vẫn giữ cả hóa đơn gốc lẫn hóa đơn điều chỉnh. */
+function isExcludedFromTotal(tthaiCode){
+  return tthaiCode === 6 || tthaiCode === 4;
+}
+
+function buildSummaryWorkbook(rows){
+  const headers = ['STT','Loại HĐ','Mẫu số','Ký hiệu','Số hóa đơn','Ngày lập','Tên đối tác','MST đối tác','Địa chỉ đối tác','Tiền hàng (chưa thuế)','Tiền thuế','Tổng tiền thanh toán','Trạng thái HĐ','Kết quả kiểm tra','Trạng thái MST','Cảnh báo rủi ro'];
+  const aoa = [headers];
+  rows.forEach(function(r){
+    aoa.push([r.stt, r.loai, r.mauSo, r.kyHieu, r.soHd, r.ngayLap, r.tenDoiTac, r.mstDoiTac, r.diaChi, r.tienHang, r.tienThue, r.tongTien, r.trangThaiHd, r.ketQuaKiemTra, r.trangThaiMst, r.canhBao]);
+  });
+
+  const totalRowIdx = rows.length + 1;
+  let sumTienHang = 0, sumTienThue = 0, sumTongTien = 0, excludedCount = 0;
+  rows.forEach(function(r){
+    if(isExcludedFromTotal(r.tthaiCode)){ excludedCount++; return; }
+    sumTienHang += r.tienHang; sumTienThue += r.tienThue; sumTongTien += r.tongTien;
+  });
+  const totalLabel = 'TỔNG CỘNG' + (excludedCount > 0 ? ' (đã loại ' + excludedCount + ' HĐ hủy/đã bị thay thế)' : '');
+  aoa.push([totalLabel, '', '', '', '', '', '', '', '', sumTienHang, sumTienThue, sumTongTien, '', '', '', '']);
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [ {wch:5},{wch:10},{wch:8},{wch:10},{wch:12},{wch:12},{wch:30},{wch:14},{wch:30},{wch:18},{wch:14},{wch:18},{wch:22},{wch:30},{wch:16},{wch:26} ];
+  ws['!merges'] = [{ s:{r:totalRowIdx, c:0}, e:{r:totalRowIdx, c:8} }];
+
+  const headerStyle = { font:{bold:true, color:{rgb:'FFFFFFFF'}}, fill:{fgColor:{rgb:'FF059669'}}, alignment:{horizontal:'center', vertical:'center', wrapText:true}, border: thinBorderAll() };
+  headers.forEach(function(h, ci){
+    const cellRef = XLSX.utils.encode_cell({r:0, c:ci});
+    if(ws[cellRef]) ws[cellRef].s = headerStyle;
+  });
+
+  rows.forEach(function(r, ri){
+    const rowIdx = ri + 1;
+    // Xanh = đã tra cứu, đang hoạt động. Đỏ = rủi ro/lỗi tra cứu. Xám = không áp dụng
+    // (đối tác nước ngoài không có MST VN) — KHÔNG dùng xanh để tránh hiểu nhầm là "đã kiểm tra an toàn".
+    const riskFill = r.noMst ? 'FFE2E8F0' : (r.risky ? 'FFFCA5A5' : 'FFBBF7D0');
+    const riskFontColor = r.noMst ? 'FF475569' : (r.risky ? 'FF991B1B' : 'FF166534');
+    // Hóa đơn điều chỉnh/đã bị thay thế/đã bị điều chỉnh/đã bị hủy (3,4,5,6) — tô cam cột Trạng thái HĐ để dễ nhận biết.
+    const needsAttention = r.tthaiCode === 3 || r.tthaiCode === 4 || r.tthaiCode === 5 || r.tthaiCode === 6;
+    for(let ci = 0; ci < headers.length; ci++){
+      const cellRef = XLSX.utils.encode_cell({r:rowIdx, c:ci});
+      if(!ws[cellRef]) continue;
+      const style = { border: thinBorderAll() };
+      if(ci === 14 || ci === 15){
+        style.fill = {fgColor:{rgb: riskFill}};
+        style.font = {bold: r.risky, color: {rgb: riskFontColor}};
+      }
+      if(ci === 12 && needsAttention){
+        style.fill = {fgColor:{rgb:'FFFED7AA'}};
+        style.font = {bold:true, color:{rgb:'FF9A3412'}};
+      }
+      if(ci === 9 || ci === 10 || ci === 11) style.numFmt = '#,##0';
+      ws[cellRef].s = style;
+    }
+  });
+
+  const totalStyle = { font:{bold:true, color:{rgb:'FF0F172A'}}, fill:{fgColor:{rgb:'FFCBD5E1'}}, border: thinBorderAll(), numFmt:'#,##0' };
+  for(let ci = 0; ci < headers.length; ci++){
+    const cellRef = XLSX.utils.encode_cell({r:totalRowIdx, c:ci});
+    if(!ws[cellRef]) continue;
+    ws[cellRef].s = ci === 0 ? Object.assign({}, totalStyle, {alignment:{horizontal:'left'}, numFmt: undefined}) : totalStyle;
+  }
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Bang_Ke_Hoa_Don');
+  return wb;
+}
+
+/* Sau khi lấy đủ danh sách hóa đơn (Bước 1), tạm dừng cho người dùng chọn/bỏ từng hóa đơn
+   trước khi tải XML + lập Bảng Kê. Mặc định TẤT CẢ đã được tick sẵn — nếu người dùng không
+   đụng gì mà bấm "Tiếp tục" ngay, hành vi giống hệt trước đây (lấy toàn bộ), không đổi mặc định. */
+function showInvoiceSelectionUI(purchaseInvoices, soldInvoices){
+  return new Promise(function(resolve){
+    const panel = $('#p1-selection-panel');
+    const rows = [];
+    purchaseInvoices.forEach(function(inv){ rows.push({type:'purchase', inv:inv}); });
+    soldInvoices.forEach(function(inv){ rows.push({type:'sold', inv:inv}); });
+
+    let html = '<table class="w-full border-collapse"><thead class="sticky top-0 bg-slate-100"><tr>' +
+      '<th class="border px-2 py-1.5 w-8"></th>' +
+      '<th class="border px-2 py-1.5">Loại</th>' +
+      '<th class="border px-2 py-1.5">Ký hiệu</th>' +
+      '<th class="border px-2 py-1.5">Số HĐ</th>' +
+      '<th class="border px-2 py-1.5">Ngày lập</th>' +
+      '<th class="border px-2 py-1.5">Đối tác</th>' +
+      '<th class="border px-2 py-1.5 text-right">Tổng tiền</th>' +
+      '</tr></thead><tbody>';
+    rows.forEach(function(r, i){
+      const partnerName = r.type === 'purchase' ? (r.inv.nbten || '') : (r.inv.nmten || '');
+      const total = Number(r.inv.tgtttbso || 0);
+      html += '<tr>' +
+        '<td class="border px-2 py-1 text-center"><input type="checkbox" class="p1-sel-checkbox" checked data-row-idx="' + i + '"></td>' +
+        '<td class="border px-2 py-1">' + (r.type === 'purchase' ? 'Đầu vào' : 'Đầu ra') + '</td>' +
+        '<td class="border px-2 py-1">' + escapeHtml(r.inv.khhdon) + '</td>' +
+        '<td class="border px-2 py-1">' + escapeHtml(r.inv.shdon) + '</td>' +
+        '<td class="border px-2 py-1">' + escapeHtml(String(r.inv.tdlap || '').slice(0,10)) + '</td>' +
+        '<td class="border px-2 py-1">' + escapeHtml(partnerName) + '</td>' +
+        '<td class="border px-2 py-1 text-right">' + total.toLocaleString('vi-VN') + '</td>' +
+        '</tr>';
+    });
+    html += '</tbody></table>';
+    $('#p1-selection-list').innerHTML = html;
+    panel.classList.remove('hidden');
+    panel.scrollIntoView({behavior:'smooth', block:'start'});
+
+    function updateCount(){
+      const total = rows.length;
+      const checked = $$('.p1-sel-checkbox').filter(function(cb){ return cb.checked; }).length;
+      $('#p1-sel-count').textContent = checked + '/' + total + ' đã chọn';
+    }
+    $$('.p1-sel-checkbox').forEach(function(cb){ cb.addEventListener('change', updateCount); });
+    updateCount();
+
+    function cleanup(){
+      panel.classList.add('hidden');
+      $('#p1-sel-all-btn').onclick = null;
+      $('#p1-sel-none-btn').onclick = null;
+      $('#p1-sel-continue-btn').onclick = null;
+      $('#p1-sel-cancel-btn').onclick = null;
+    }
+
+    $('#p1-sel-all-btn').onclick = function(){
+      $$('.p1-sel-checkbox').forEach(function(cb){ cb.checked = true; });
+      updateCount();
+    };
+    $('#p1-sel-none-btn').onclick = function(){
+      $$('.p1-sel-checkbox').forEach(function(cb){ cb.checked = false; });
+      updateCount();
+    };
+    $('#p1-sel-continue-btn').onclick = function(){
+      const selectedPurchase = [], selectedSold = [];
+      $$('.p1-sel-checkbox').forEach(function(cb){
+        if(!cb.checked) return;
+        const r = rows[parseInt(cb.getAttribute('data-row-idx'), 10)];
+        if(r.type === 'purchase') selectedPurchase.push(r.inv); else selectedSold.push(r.inv);
+      });
+      if(selectedPurchase.length === 0 && selectedSold.length === 0){
+        showToast('Vui lòng chọn ít nhất 1 hóa đơn để tiếp tục.', 'warning');
+        return;
+      }
+      cleanup();
+      resolve({purchase: selectedPurchase, sold: selectedSold});
+    };
+    $('#p1-sel-cancel-btn').onclick = function(){
+      cleanup();
+      resolve(null);
+    };
+  });
+}
+
+async function runPipeline(){
+  const mst = $('#p1-mst').value.trim();
+  const password = $('#p1-password').value;
+  const captchaValue = $('#p1-captcha-value').value.trim();
+  const captchaKey = tab1State.captchaKey;
+  const fromDate = $('#p1-from-date').value;
+  const toDate = $('#p1-to-date').value;
+
+  if(!mst || !password || !fromDate || !toDate){
+    showToast('Vui lòng nhập đầy đủ MST, mật khẩu và khoảng ngày.', 'warning');
+    return;
+  }
+  if(!captchaKey || !captchaValue){
+    showToast('Vui lòng bấm nút lấy Captcha và nhập đúng mã trong ảnh trước khi chạy.', 'warning');
+    return;
+  }
+  if(new Date(fromDate) > new Date(toDate)){
+    showToast('"Từ ngày" phải nhỏ hơn hoặc bằng "Đến ngày".', 'warning');
+    return;
+  }
+
+  const runBtn = $('#p1-run-btn');
+  runBtn.disabled = true;
+  runBtn.classList.add('opacity-60', 'cursor-not-allowed');
+  clearLog('log-tab1');
+  $('#p1-summary').classList.add('hidden');
+  [1,2,3,4].forEach(function(n){ setStepStatus(n, 'pending'); });
+  setProgress('p1-progress-bar', 'p1-progress-text', 0, 'Chuẩn bị...');
+  logTo('log-tab1', 'Bắt đầu Quy trình Tự Động Hóa Đơn Thuế...', 'cmd');
+
+  try {
+    setStepStatus(1, 'running');
+    logTo('log-tab1', 'Bước 1: Đăng nhập vào hoadondientu.gdt.gov.vn với MST ' + mst + '...');
+    const token = await gdtLogin(mst, password, captchaKey, captchaValue);
+    logTo('log-tab1', 'Đăng nhập thành công, đã lấy Token xác thực.', 'success');
+    tab1State.captchaKey = null;
+    $('#p1-captcha-value').value = '';
+
+    logTo('log-tab1', 'Đang lấy hóa đơn ĐẦU VÀO từ ' + fromDate + ' đến ' + toDate + '...');
+    let purchaseInvoices = await gdtFetchInvoices(token, fromDate, toDate, 'purchase', function(msg){ logTo('log-tab1', msg); });
+    logTo('log-tab1', 'Đã lấy ' + purchaseInvoices.length + ' hóa đơn đầu vào.', 'success');
+
+    logTo('log-tab1', 'Đang lấy hóa đơn ĐẦU RA từ ' + fromDate + ' đến ' + toDate + '...');
+    let soldInvoices = await gdtFetchInvoices(token, fromDate, toDate, 'sold', function(msg){ logTo('log-tab1', msg); });
+    logTo('log-tab1', 'Đã lấy ' + soldInvoices.length + ' hóa đơn đầu ra.', 'success');
+
+    setStepStatus(1, 'done');
+    setProgress('p1-progress-bar', 'p1-progress-text', 15, 'Bước 1/4 hoàn tất');
+
+    if(purchaseInvoices.length === 0 && soldInvoices.length === 0){
+      logTo('log-tab1', 'Không có hóa đơn nào trong khoảng thời gian đã chọn.', 'warning');
+      showToast('Không tìm thấy hóa đơn nào trong khoảng ngày đã chọn.', 'warning');
+      return;
+    }
+
+    logTo('log-tab1', 'Vui lòng chọn hóa đơn cần tải ở bảng bên dưới rồi bấm "Tiếp tục"...', 'cmd');
+    const selection = await showInvoiceSelectionUI(purchaseInvoices, soldInvoices);
+    if(!selection){
+      logTo('log-tab1', 'Đã hủy theo yêu cầu người dùng.', 'warning');
+      showToast('Đã hủy Pipeline.', 'info');
+      return;
+    }
+    purchaseInvoices = selection.purchase;
+    soldInvoices = selection.sold;
+    logTo('log-tab1', 'Đã chọn ' + purchaseInvoices.length + ' hóa đơn đầu vào, ' + soldInvoices.length + ' hóa đơn đầu ra để tiếp tục.', 'success');
+
+    setStepStatus(2, 'running');
+    const excelOnly = $('#p1-excel-only').checked;
+    const folderSaveMode = $('#p1-folder-save').checked && fsAccessSupported && !!tab1State.folderHandle;
+    if($('#p1-folder-save').checked && !folderSaveMode){
+      logTo('log-tab1', 'Chưa chọn thư mục lưu (hoặc trình duyệt không hỗ trợ) — bỏ qua chế độ lưu thư mục, dùng ZIP như bình thường.', 'warning');
+    }
+    const zip = (excelOnly || folderSaveMode) ? null : new JSZip();
+    const rows = [];
+    let stt = 1;
+    let doneCount = 0;
+    const total = purchaseInvoices.length + soldInvoices.length;
+
+    if(excelOnly) logTo('log-tab1', 'Chế độ "Chỉ lấy Excel": bỏ qua tải XML/HTML gốc.', 'cmd');
+    if(folderSaveMode) logTo('log-tab1', 'Chế độ "Lưu vào thư mục": ghi trực tiếp vào "' + tab1State.folderHandle.name + '", tự bỏ qua hóa đơn đã có sẵn.', 'cmd');
+    let xmlRealCount = 0, xmlFallbackCount = 0, skippedCount = 0;
+
+    async function processInvoice(inv, direction, folderRoot, partnerMst, partnerName){
+      const folderName = sanitizeFileName(partnerMst + '_' + partnerName);
+      const fileBase = buildInvoiceFileName(inv);
+      if(folderSaveMode){
+        const invDir = await fsGetNestedDir(tab1State.folderHandle, [folderRoot, folderName, fileBase]);
+        if(await fsFileExists(invDir, 'invoice.xml')){
+          skippedCount++;
+          return;
+        }
+        const result = await fetchInvoiceFilesWithFallback(token, inv, direction);
+        if(result.real) xmlRealCount++; else xmlFallbackCount++;
+        for(const name of Object.keys(result.files)) await fsWriteFile(invDir, name, result.files[name]);
+        await sleep(350);
+      } else {
+        const result = await fetchInvoiceFilesWithFallback(token, inv, direction);
+        if(result.real) xmlRealCount++; else xmlFallbackCount++;
+        const invoiceFolder = zip.folder(folderRoot).folder(folderName).folder(fileBase);
+        Object.keys(result.files).forEach(function(name){ invoiceFolder.file(name, result.files[name]); });
+        await sleep(350);
+      }
+    }
+
+    for(const inv of purchaseInvoices){
+      doneCount++;
+      const partnerMst = inv.nbmst || '';
+      const partnerName = inv.nbten || 'Khong_Ro_Ten';
+      if(!excelOnly) await processInvoice(inv, 'DAU_VAO', 'Hoa_Don_Dau_Vao', partnerMst, partnerName);
+      rows.push(buildRow(stt++, 'Đầu vào', inv, partnerMst, partnerName, mst));
+      if(doneCount % 10 === 0 || doneCount === total) logTo('log-tab1', '[Đầu vào] Đã xử lý ' + Math.min(doneCount, purchaseInvoices.length) + '/' + purchaseInvoices.length + ' hóa đơn' + (excelOnly ? '' : ' (XML gốc: ' + xmlRealCount + ', dự phòng: ' + xmlFallbackCount + (folderSaveMode ? ', bỏ qua: ' + skippedCount : '') + ')') + '...');
+      setProgress('p1-progress-bar', 'p1-progress-text', 15 + (doneCount/total)*45, 'Bước 2-3/4: ' + doneCount + '/' + total + ' hóa đơn');
+    }
+    for(const inv of soldInvoices){
+      doneCount++;
+      const partnerMst = inv.nmmst || '';
+      const partnerName = inv.nmten || 'Khong_Ro_Ten';
+      if(!excelOnly) await processInvoice(inv, 'DAU_RA', 'Hoa_Don_Dau_Ra', partnerMst, partnerName);
+      rows.push(buildRow(stt++, 'Đầu ra', inv, partnerMst, partnerName, mst));
+      const soldDone = doneCount - purchaseInvoices.length;
+      if(soldDone % 10 === 0 || soldDone === soldInvoices.length) logTo('log-tab1', '[Đầu ra] Đã xử lý ' + soldDone + '/' + soldInvoices.length + ' hóa đơn' + (excelOnly ? '' : ' (XML gốc: ' + xmlRealCount + ', dự phòng: ' + xmlFallbackCount + (folderSaveMode ? ', bỏ qua: ' + skippedCount : '') + ')') + '...');
+      setProgress('p1-progress-bar', 'p1-progress-text', 15 + (doneCount/total)*45, 'Bước 2-3/4: ' + doneCount + '/' + total + ' hóa đơn');
+    }
+    if(!excelOnly) logTo('log-tab1', 'Hoàn tất tải XML: ' + xmlRealCount + '/' + total + ' bản gốc chính thức, ' + xmlFallbackCount + ' dùng bản dự phòng' + (folderSaveMode ? ', ' + skippedCount + ' bỏ qua (đã có sẵn)' : '') + '.', xmlFallbackCount > 0 ? 'warning' : 'success');
+    setStepStatus(2, 'done');
+    setStepStatus(3, 'running');
+    logTo('log-tab1', 'Đang lập Bảng Kê Tổng Hợp Hóa Đơn (Excel)...');
+    setStepStatus(3, 'done');
+    setProgress('p1-progress-bar', 'p1-progress-text', 62, 'Bước 3/4 hoàn tất — Đã lập bảng kê');
+
+    setStepStatus(4, 'running');
+    const mstDelay = parseInt($('#p1-mst-delay').value, 10) || 1500;
+    const uniqueMsts = Array.from(new Set(rows.map(function(r){ return r.mstDoiTac; }).filter(function(m){ return m && m.length >= 10; })));
+    logTo('log-tab1', 'Bước 4: Tra soát rủi ro cho ' + uniqueMsts.length + ' MST đối tác duy nhất...');
+    const mstInfoMap = {};
+    let mstCacheHits = 0;
+    for(let i = 0; i < uniqueMsts.length; i++){
+      const m = uniqueMsts[i];
+      let wasCached = false;
+      try {
+        const info = await checkMstRisk(m);
+        wasCached = !!info.fromCache;
+        if(wasCached) mstCacheHits++;
+        mstInfoMap[m] = info;
+        logTo('log-tab1', '[MST ' + (i+1) + '/' + uniqueMsts.length + '] ' + m + ' → ' + info.status + (info.warning ? ' ⚠ ' + info.warning : '') + (wasCached ? ' (từ cache)' : ''), info.risky ? 'warning' : 'success');
+      } catch(e){
+        mstInfoMap[m] = {status:'Lỗi tra cứu', warning:'Không thể tra cứu MST', risky:true};
+        logTo('log-tab1', '[MST ' + (i+1) + '/' + uniqueMsts.length + '] ' + m + ' → Lỗi: ' + e.message, 'error');
+      }
+      setProgress('p1-progress-bar', 'p1-progress-text', 62 + ((i+1)/Math.max(1,uniqueMsts.length))*33, 'Bước 4/4: ' + (i+1) + '/' + uniqueMsts.length + ' MST');
+      if(!wasCached && i < uniqueMsts.length - 1) await sleep(mstDelay);
+    }
+    if(mstCacheHits > 0) logTo('log-tab1', 'Đã dùng lại kết quả từ cache cho ' + mstCacheHits + '/' + uniqueMsts.length + ' MST (không tốn hạn mức VietQR).', 'info');
+    rows.forEach(function(r){
+      const selfWarningPrefix = r.isSelfTransaction ? '⚠ GIAO DỊCH NỘI BỘ — MST đối tác trùng MST công ty bạn! ' : '';
+      if(!r.mstDoiTac){
+        // Không có MST (thường là đối tác nước ngoài, hóa đơn xuất khẩu) — KHÔNG tra cứu được,
+        // khác với "đã tra cứu và bình thường" nên phải tách riêng, tránh hiện nhầm thành màu xanh an toàn.
+        r.trangThaiMst = 'Không có MST (đối tác nước ngoài?)';
+        r.canhBao = selfWarningPrefix || 'Không áp dụng — không tra cứu được';
+        r.risky = r.isSelfTransaction;
+        r.noMst = true;
+        return;
+      }
+      const info = mstInfoMap[r.mstDoiTac] || {status:'Không xác định', warning:'Chưa tra cứu được (lỗi không rõ)', risky:true};
+      r.trangThaiMst = info.status;
+      r.canhBao = selfWarningPrefix + (info.warning || (info.risky ? 'Rủi ro' : 'Bình thường'));
+      r.risky = r.isSelfTransaction || !!info.risky;
+    });
+    setStepStatus(4, 'done');
+
+    const wb = buildSummaryWorkbook(rows);
+    const excelBuf = XLSX.write(wb, {bookType:'xlsx', type:'array', cellStyles:true});
+
+    setProgress('p1-progress-bar', 'p1-progress-text', 100, 'Hoàn tất!');
+    const excelName = 'Bang_Ke_Hoa_Don_' + mst + '_' + fromDate.replace(/-/g,'') + '_' + toDate.replace(/-/g,'') + '.xlsx';
+    let outBlob, outName;
+    if(folderSaveMode){
+      await fsWriteFile(tab1State.folderHandle, excelName, new Blob([excelBuf], {type:'application/octet-stream'}));
+      logTo('log-tab1', 'Đã ghi Bảng Kê Excel vào thư mục "' + tab1State.folderHandle.name + '".', 'success');
+      showToast('Hoàn tất Pipeline! Đã lưu toàn bộ vào thư mục "' + tab1State.folderHandle.name + '".', 'success');
+      outBlob = new Blob([excelBuf], {type:'application/octet-stream'});
+      outName = excelName;
+    } else if(excelOnly){
+      outBlob = new Blob([excelBuf], {type:'application/octet-stream'});
+      outName = excelName;
+      saveAs(outBlob, outName);
+      logTo('log-tab1', 'Đã tải xuống: ' + outName, 'success');
+      showToast('Hoàn tất Pipeline! File Excel đã được tải về.', 'success');
+    } else {
+      zip.file('Bang_Ke_Tong_Hop_Hoa_Don.xlsx', excelBuf);
+      logTo('log-tab1', 'Đang nén file ZIP...', 'cmd');
+      outBlob = await zip.generateAsync({type:'blob', compression:'DEFLATE', compressionOptions:{level:6}});
+      outName = 'Du_Lieu_Hoa_Don_' + mst + '_' + fromDate.replace(/-/g,'') + '_' + toDate.replace(/-/g,'') + '.zip';
+      saveAs(outBlob, outName);
+      logTo('log-tab1', 'Đã tải xuống: ' + outName, 'success');
+      showToast('Hoàn tất Pipeline! File ZIP đã được tải về.', 'success');
+    }
+
+    const riskyCount = rows.filter(function(r){ return r.risky; }).length;
+    $('#p1-sum-in').textContent = purchaseInvoices.length;
+    $('#p1-sum-out').textContent = soldInvoices.length;
+    $('#p1-sum-mst').textContent = uniqueMsts.length;
+    $('#p1-sum-risk').textContent = riskyCount;
+    $('#p1-summary').classList.remove('hidden');
+    tab1State.lastZipBlob = outBlob;
+    tab1State.lastZipName = outName;
+
+  } catch(err){
+    console.error(err);
+    logTo('log-tab1', 'LỖI: ' + err.message, 'error');
+    showToast('Đã xảy ra lỗi: ' + err.message, 'error');
+    [1,2,3,4].forEach(function(n){
+      const el = document.getElementById('step-' + n);
+      if(el && el.querySelector('.step-circle').className.indexOf('sky-500') !== -1) setStepStatus(n, 'error');
+    });
+    tab1State.captchaKey = null;
+    $('#p1-captcha-box').innerHTML = '<span class="text-slate-400 text-[10px] px-1 text-center leading-tight">Bấm làm mới</span>';
+    $('#p1-captcha-value').value = '';
+  } finally {
+    runBtn.disabled = false;
+    runBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+  }
+}
+
+$('#p1-redownload-btn') && $('#p1-redownload-btn').addEventListener('click', function(){
+  if(tab1State.lastZipBlob) saveAs(tab1State.lastZipBlob, tab1State.lastZipName);
+  else showToast('Chưa có dữ liệu để tải, vui lòng chạy Pipeline trước.', 'warning');
+});
+
+function setDefaultDates(){
+  const today = new Date();
+  const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+  $('#p1-from-date').value = firstDay.toISOString().slice(0,10);
+  $('#p1-to-date').value = today.toISOString().slice(0,10);
+}
+
+const P1_API_BASE_LS_KEY = 'p1_api_base_url';
+function initApiBaseField(){
+  const el = $('#p1-api-base');
+  el.value = localStorage.getItem(P1_API_BASE_LS_KEY) || 'http://localhost:8787';
+  el.addEventListener('change', function(){ localStorage.setItem(P1_API_BASE_LS_KEY, el.value.trim()); checkProxyStatus(); });
+  el.addEventListener('blur', function(){ localStorage.setItem(P1_API_BASE_LS_KEY, el.value.trim()); checkProxyStatus(); });
+  checkProxyStatus();
+}
+
+async function checkProxyStatus(){
+  const box = $('#p1-proxy-status-box');
+  const text = $('#p1-proxy-status-text');
+  box.className = 'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium bg-slate-50 text-slate-500';
+  text.textContent = 'Đang kiểm tra...';
+  const controller = new AbortController();
+  const timeoutId = setTimeout(function(){ controller.abort(); }, 3000);
+  try {
+    await fetch(getGdtBase() + '/', { signal: controller.signal });
+    clearTimeout(timeoutId);
+    box.className = 'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium bg-emerald-50 text-emerald-700';
+    text.textContent = '🟢 Đang chạy';
+  } catch(err){
+    clearTimeout(timeoutId);
+    box.className = 'flex items-center justify-between rounded-lg px-3 py-2 text-xs font-medium bg-red-50 text-red-700';
+    text.textContent = '🔴 Chưa chạy — xem hướng dẫn bên dưới';
+  }
+}
+
+/* =====================================================================
+   TAB 2 — TRA CỨU MST TỪ FILE EXCEL
+====================================================================== */
+let tab2State = { workbook:null, sheetName:null, wsRange:null, stopRequested:false, fileName:'Ket_Qua_Tra_Cuu_MST.xlsx' };
+
+function excelColLetter(idx){ return XLSX.utils.encode_col(idx); }
+
+$('#p2-dropzone').addEventListener('click', function(){ $('#p2-file-input').click(); });
+$('#p2-dropzone').addEventListener('dragover', function(e){ e.preventDefault(); $('#p2-dropzone').classList.add('dropzone-active'); });
+$('#p2-dropzone').addEventListener('dragleave', function(){ $('#p2-dropzone').classList.remove('dropzone-active'); });
+$('#p2-dropzone').addEventListener('drop', function(e){
+  e.preventDefault();
+  $('#p2-dropzone').classList.remove('dropzone-active');
+  if(e.dataTransfer.files.length) handleTab2File(e.dataTransfer.files[0]);
+});
+$('#p2-file-input').addEventListener('change', function(e){
+  if(e.target.files.length) handleTab2File(e.target.files[0]);
+});
+
+async function handleTab2File(file){
+  if(!/\.(xlsx|xls)$/i.test(file.name)){
+    showToast('Vui lòng chọn file Excel (.xlsx hoặc .xls)', 'error');
+    return;
+  }
+  try {
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, {type:'array', cellStyles:true});
+    tab2State.workbook = wb;
+    tab2State.fileName = file.name.replace(/\.(xlsx|xls)$/i, '') + '_KetQua.xlsx';
+    $('#p2-sheet-select').innerHTML = wb.SheetNames.map(function(n){ return '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + '</option>'; }).join('');
+    $('#p2-config-panel').classList.remove('hidden');
+    $('#p2-filename-label').textContent = file.name;
+    onTab2SheetChange();
+    showToast('Đã tải file: ' + file.name, 'success');
+  } catch(err){
+    showToast('Không đọc được file Excel: ' + err.message, 'error');
+  }
+}
+
+function onTab2SheetChange(){
+  const sheetName = $('#p2-sheet-select').value;
+  tab2State.sheetName = sheetName;
+  const ws = tab2State.workbook.Sheets[sheetName];
+  const range = XLSX.utils.decode_range(ws['!ref'] || 'A1:A1');
+  tab2State.wsRange = range;
+
+  const colOptionsArr = [];
+  for(let c = range.s.c; c <= range.e.c; c++){
+    const headerCellRef = XLSX.utils.encode_cell({r:range.s.r, c:c});
+    const headerCell = ws[headerCellRef];
+    const headerVal = headerCell ? String(headerCell.v).slice(0, 25) : '';
+    colOptionsArr.push({letter: excelColLetter(c), idx:c, label: headerVal});
+  }
+  const optHtml = colOptionsArr.map(function(o){
+    return '<option value="' + o.idx + '">Cột ' + o.letter + (o.label ? ' — ' + escapeHtml(o.label) : '') + '</option>';
+  }).join('');
+  $('#p2-mst-col').innerHTML = optHtml;
+  const extraOptHtml = optHtml + '<option value="__new__">➕ Thêm cột mới</option>';
+  ['#p2-col-name','#p2-col-address','#p2-col-taxoffice','#p2-col-status'].forEach(function(sel){
+    $(sel).innerHTML = extraOptHtml;
+  });
+  $('#p2-col-name').value = '__new__';
+  $('#p2-col-address').value = '__new__';
+  $('#p2-col-taxoffice').value = '__new__';
+  $('#p2-col-status').value = '__new__';
+  $('#p2-start-row').value = range.s.r + 2;
+
+  renderTab2Preview(ws, range);
+}
+
+function renderTab2Preview(ws, range){
+  const maxRows = Math.min(range.e.r, range.s.r + 8);
+  let html = '<table class="w-full text-xs border-collapse"><thead><tr>';
+  for(let c = range.s.c; c <= range.e.c; c++){
+    html += '<th class="border border-slate-300 bg-slate-100 px-2 py-1 sticky top-0">' + excelColLetter(c) + '</th>';
+  }
+  html += '</tr></thead><tbody>';
+  for(let r = range.s.r; r <= maxRows; r++){
+    html += '<tr>';
+    for(let c = range.s.c; c <= range.e.c; c++){
+      const ref = XLSX.utils.encode_cell({r:r, c:c});
+      const cell = ws[ref];
+      const v = cell ? cell.v : '';
+      html += '<td class="border border-slate-200 px-2 py-1 whitespace-nowrap max-w-[160px] overflow-hidden text-ellipsis">' + escapeHtml(v) + '</td>';
+    }
+    html += '</tr>';
+  }
+  html += '</tbody></table>';
+  $('#p2-preview-wrap').innerHTML = html;
+}
+
+function setCell(ws, r, c, value){
+  const ref = XLSX.utils.encode_cell({r:r, c:c});
+  ws[ref] = {t:'s', v: String(value)};
+}
+
+async function tab2StartLookup(){
+  if(!tab2State.workbook){ showToast('Vui lòng tải file Excel trước.', 'warning'); return; }
+  const ws = tab2State.workbook.Sheets[tab2State.sheetName];
+  const range = tab2State.wsRange;
+  const mstColIdx = parseInt($('#p2-mst-col').value, 10);
+  const startRow1 = parseInt($('#p2-start-row').value, 10) || (range.s.r + 2);
+  const startRowIdx = startRow1 - 1;
+  const delayMs = Math.max(0, parseInt($('#p2-delay').value, 10) || 1000);
+
+  const fieldMap = {
+    name: $('#p2-col-name').value,
+    address: $('#p2-col-address').value,
+    taxOffice: $('#p2-col-taxoffice').value,
+    status: $('#p2-col-status').value
+  };
+  let nextCol = range.e.c + 1;
+  const resolvedCols = {};
+  ['name','address','taxOffice','status'].forEach(function(key){
+    if(fieldMap[key] === '__new__'){
+      resolvedCols[key] = nextCol++;
+    } else {
+      resolvedCols[key] = parseInt(fieldMap[key], 10);
+    }
+  });
+  const headerLabels = {name:'Tên công ty', address:'Địa chỉ', taxOffice:'Cơ quan thuế', status:'Trạng thái MST'};
+  Object.keys(resolvedCols).forEach(function(key){
+    if(fieldMap[key] === '__new__'){
+      const ref = XLSX.utils.encode_cell({r: range.s.r, c: resolvedCols[key]});
+      ws[ref] = {t:'s', v: headerLabels[key]};
+    }
+  });
+  if(nextCol - 1 > range.e.c) range.e.c = nextCol - 1;
+
+  const safeMode = $('#p2-mode-safe').checked;
+
+  clearLog('log-tab2');
+  tab2State.stopRequested = false;
+  const startBtn = $('#p2-start-btn'), stopBtn = $('#p2-stop-btn'), downloadBtn = $('#p2-download-btn');
+  startBtn.disabled = true; startBtn.classList.add('opacity-60');
+  stopBtn.classList.remove('hidden');
+  downloadBtn.classList.add('hidden');
+
+  const counts = {found:0, notfound:0, error:0, skipped:0};
+  function updateCounters(){
+    $('#p2-count-found').textContent = counts.found;
+    $('#p2-count-notfound').textContent = counts.notfound;
+    $('#p2-count-error').textContent = counts.error;
+    $('#p2-count-skipped').textContent = counts.skipped;
+  }
+  updateCounters();
+
+  const rowsToProcess = [];
+  for(let r = startRowIdx; r <= range.e.r; r++){
+    const mstRef = XLSX.utils.encode_cell({r:r, c:mstColIdx});
+    const cell = ws[mstRef];
+    const mstVal = cell ? String(cell.v).replace(/\D/g, '') : '';
+    if(!mstVal) continue;
+    if(safeMode){
+      const statusRef = XLSX.utils.encode_cell({r:r, c:resolvedCols.status});
+      const existing = ws[statusRef];
+      if(existing && String(existing.v || '').trim()){
+        counts.skipped++;
+        continue;
+      }
+    }
+    rowsToProcess.push({r:r, mst:mstVal});
+  }
+  updateCounters();
+  if(rowsToProcess.length === 0){
+    showToast(counts.skipped > 0 ? 'Tất cả các dòng đã có kết quả sẵn — không có gì để tra cứu thêm.' : 'Không tìm thấy MST nào trong cột đã chọn (từ dòng bắt đầu).', 'info');
+    startBtn.disabled = false; startBtn.classList.remove('opacity-60'); stopBtn.classList.add('hidden');
+    return;
+  }
+  logTo('log-tab2', 'Bắt đầu tra cứu ' + rowsToProcess.length + ' mã số thuế' + (counts.skipped > 0 ? ' (đã bỏ qua ' + counts.skipped + ' dòng có sẵn kết quả)' : '') + '...', 'cmd');
+
+  for(let i = 0; i < rowsToProcess.length; i++){
+    if(tab2State.stopRequested){
+      logTo('log-tab2', 'Đã dừng theo yêu cầu người dùng.', 'warning');
+      break;
+    }
+    const item = rowsToProcess[i];
+    let wasCached = false;
+    try {
+      const info = await checkMstRisk(item.mst);
+      wasCached = !!info.fromCache;
+      setCell(ws, item.r, resolvedCols.name, info.name || '');
+      setCell(ws, item.r, resolvedCols.address, info.address || '');
+      setCell(ws, item.r, resolvedCols.taxOffice, info.taxOffice || '');
+      setCell(ws, item.r, resolvedCols.status, info.status || '');
+      if(info.name) counts.found++; else counts.notfound++;
+      logTo('log-tab2', 'Dòng ' + (item.r+1) + ': MST ' + item.mst + ' → ' + (info.name || '(không có tên)') + ' — ' + info.status + (wasCached ? ' (từ cache)' : ''), info.risky ? 'warning' : 'success');
+    } catch(err){
+      counts.error++;
+      setCell(ws, item.r, resolvedCols.status, 'Lỗi tra cứu');
+      logTo('log-tab2', 'Dòng ' + (item.r+1) + ': MST ' + item.mst + ' → Lỗi: ' + err.message, 'error');
+    }
+    updateCounters();
+    setProgress('p2-progress-bar', 'p2-progress-text', ((i+1)/rowsToProcess.length)*100, (i+1) + '/' + rowsToProcess.length);
+    if(!wasCached && i < rowsToProcess.length - 1) await sleep(delayMs);
+  }
+
+  ws['!ref'] = XLSX.utils.encode_range(range);
+  startBtn.disabled = false; startBtn.classList.remove('opacity-60');
+  stopBtn.classList.add('hidden');
+  downloadBtn.classList.remove('hidden');
+  logTo('log-tab2', 'Hoàn tất: ' + counts.found + ' tìm thấy, ' + counts.notfound + ' không tìm thấy, ' + counts.error + ' lỗi, ' + counts.skipped + ' bỏ qua.', 'cmd');
+  showToast('Tra cứu hoàn tất: ' + counts.found + '/' + rowsToProcess.length + ' tìm thấy thông tin.', 'success');
+}
+
+$('#p2-download-btn').addEventListener('click', function(){
+  try {
+    const out = XLSX.write(tab2State.workbook, {bookType:'xlsx', type:'array', cellStyles:true});
+    const blob = new Blob([out], {type:'application/octet-stream'});
+    saveAs(blob, tab2State.fileName);
+    showToast('Đã tải file kết quả.', 'success');
+  } catch(err){
+    showToast('Lỗi khi xuất file: ' + err.message, 'error');
+  }
+});
+
+/* =====================================================================
+   TAB 3 — OCR TRÍCH XUẤT PHIẾU NHẬP KHO BẰNG AI VISION
+====================================================================== */
+let tab3State = { images: [], results: [], provider: 'gemini' };
+
+const TAB3_LS_KEYS = { gemini:'ocr_api_key_gemini', claude:'ocr_api_key_claude', provider:'ocr_provider', modelGemini:'ocr_model_gemini', modelClaude:'ocr_model_claude' };
+
+const OCR_PROMPT = 'Bạn là trợ lý kế toán chuyên trích xuất dữ liệu từ ảnh chụp phiếu nhập kho, hóa đơn bán lẻ hoặc phiếu viết tay của Việt Nam.\n' +
+'Hãy đọc kỹ nội dung ảnh và trích xuất TOÀN BỘ các dòng hàng hóa/dịch vụ thành một mảng JSON.\n' +
+'Mỗi dòng hàng hóa là một phần tử trong mảng, với các trường sau (giữ nguyên tên trường, dùng chuỗi rỗng "" nếu không có thông tin):\n' +
+'- "tenCongTy": Tên công ty/cửa hàng xuất phiếu\n' +
+'- "diaChi": Địa chỉ công ty/cửa hàng\n' +
+'- "nguoiGiao": Tên người giao hàng\n' +
+'- "ngayThang": Ngày lập phiếu (định dạng dd/mm/yyyy nếu đọc được)\n' +
+'- "soPhieu": Số phiếu nhập/xuất kho\n' +
+'- "hoaDonSo": Số hóa đơn liên quan (nếu có)\n' +
+'- "tenHang": Tên hàng hóa/dịch vụ của dòng này\n' +
+'- "dvt": Đơn vị tính\n' +
+'- "soLuong": Số lượng (chỉ ghi số, không ghi chữ)\n' +
+'- "donGia": Đơn giá (chỉ ghi số, không ghi ký hiệu tiền tệ hay dấu phẩy phân cách)\n' +
+'- "thanhTien": Thành tiền của dòng (chỉ ghi số)\n' +
+'Các trường tenCongTy, diaChi, nguoiGiao, ngayThang, soPhieu, hoaDonSo lặp lại giống nhau cho tất cả các dòng thuộc cùng một phiếu.\n' +
+'CHỈ trả về JSON hợp lệ theo đúng cấu trúc yêu cầu, không thêm giải thích, không thêm markdown.';
+
+function defaultModelFor(provider){
+  return provider === 'gemini' ? 'gemini-2.5-flash' : 'claude-opus-5';
+}
+
+function tab3LoadSavedConfig(){
+  const provider = localStorage.getItem(TAB3_LS_KEYS.provider) || 'gemini';
+  $('#p3-provider').value = provider;
+  tab3State.provider = provider;
+  $('#p3-api-key').value = localStorage.getItem(TAB3_LS_KEYS[provider]) || '';
+  $('#p3-model').value = localStorage.getItem(provider === 'gemini' ? TAB3_LS_KEYS.modelGemini : TAB3_LS_KEYS.modelClaude) || defaultModelFor(provider);
+}
+
+$('#p3-provider').addEventListener('change', function(){
+  const provider = $('#p3-provider').value;
+  tab3State.provider = provider;
+  $('#p3-api-key').value = localStorage.getItem(TAB3_LS_KEYS[provider]) || '';
+  $('#p3-model').value = localStorage.getItem(provider === 'gemini' ? TAB3_LS_KEYS.modelGemini : TAB3_LS_KEYS.modelClaude) || defaultModelFor(provider);
+});
+
+$('#p3-save-key-btn').addEventListener('click', function(){
+  const provider = $('#p3-provider').value;
+  const key = $('#p3-api-key').value.trim();
+  const model = $('#p3-model').value.trim() || defaultModelFor(provider);
+  if($('#p3-remember').checked){
+    localStorage.setItem(TAB3_LS_KEYS[provider], key);
+    localStorage.setItem(provider === 'gemini' ? TAB3_LS_KEYS.modelGemini : TAB3_LS_KEYS.modelClaude, model);
+    localStorage.setItem(TAB3_LS_KEYS.provider, provider);
+    showToast('Đã lưu cấu hình API Key vào trình duyệt.', 'success');
+  } else {
+    showToast('Đã áp dụng API Key cho phiên làm việc này.', 'info');
+  }
+});
+
+$('#p3-dropzone').addEventListener('click', function(){ $('#p3-file-input').click(); });
+$('#p3-dropzone').addEventListener('dragover', function(e){ e.preventDefault(); $('#p3-dropzone').classList.add('dropzone-active'); });
+$('#p3-dropzone').addEventListener('dragleave', function(){ $('#p3-dropzone').classList.remove('dropzone-active'); });
+$('#p3-dropzone').addEventListener('drop', function(e){
+  e.preventDefault();
+  $('#p3-dropzone').classList.remove('dropzone-active');
+  handleTab3Files(e.dataTransfer.files);
+});
+$('#p3-file-input').addEventListener('change', function(e){ handleTab3Files(e.target.files); });
+
+function handleTab3Files(fileList){
+  const files = Array.from(fileList).filter(function(f){ return /^image\/(png|jpe?g|webp)$/i.test(f.type); });
+  if(files.length === 0){
+    showToast('Vui lòng chọn file ảnh hợp lệ (.png, .jpg, .jpeg, .webp)', 'warning');
+    return;
+  }
+  files.forEach(function(file){
+    const id = 'img_' + Math.random().toString(36).slice(2,9);
+    const reader = new FileReader();
+    reader.onload = function(){
+      tab3State.images.push({id:id, file:file, dataUrl: reader.result, status:'pending'});
+      renderTab3ImageList();
+    };
+    reader.onerror = function(){
+      showToast('Không đọc được file ảnh: ' + file.name, 'error');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function statusLabel(status){
+  return {pending:'⏳ Chờ xử lý', processing:'🔄 Đang xử lý...', done:'✅ Hoàn tất', error:'❌ Lỗi'}[status] || status;
+}
+
+function renderTab3ImageList(){
+  const wrap = $('#p3-image-list');
+  wrap.innerHTML = tab3State.images.map(function(img){
+    return '<div class="relative group border rounded-lg overflow-hidden bg-white shadow-sm" data-id="' + img.id + '">' +
+      '<img src="' + img.dataUrl + '" class="w-full h-24 object-cover">' +
+      '<button data-remove-id="' + img.id + '" class="absolute top-1 right-1 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center text-xs hover:bg-red-600"><i data-lucide="x" class="w-3 h-3"></i></button>' +
+      '<div class="px-2 py-1 text-[10px] truncate status-' + img.status + '">' + statusLabel(img.status) + '</div>' +
+      '</div>';
+  }).join('');
+  $$('button[data-remove-id]', wrap).forEach(function(btn){
+    btn.addEventListener('click', function(){ removeTab3Image(btn.getAttribute('data-remove-id')); });
+  });
+  lucide.createIcons();
+  $('#p3-process-btn').disabled = tab3State.images.length === 0;
+}
+
+function removeTab3Image(id){
+  tab3State.images = tab3State.images.filter(function(i){ return i.id !== id; });
+  renderTab3ImageList();
+}
+
+function parseJsonSafely(text){
+  if(!text) throw new Error('Phản hồi từ AI trống.');
+  let cleaned = text.trim();
+  cleaned = cleaned.replace(/^```(json)?/i, '').replace(/```$/, '').trim();
+  try {
+    return JSON.parse(cleaned);
+  } catch(e){
+    const firstBracket = cleaned.indexOf('[');
+    const firstBrace = cleaned.indexOf('{');
+    const start = (firstBracket >= 0 && (firstBrace < 0 || firstBracket < firstBrace)) ? firstBracket : firstBrace;
+    const end = Math.max(cleaned.lastIndexOf(']'), cleaned.lastIndexOf('}'));
+    if(start >= 0 && end > start){
+      try { return JSON.parse(cleaned.slice(start, end + 1)); } catch(e2){ /* fallthrough */ }
+    }
+    throw new Error('Không thể phân tích JSON từ phản hồi AI: ' + e.message);
+  }
+}
+
+function normalizeOcrItems(items){
+  if(!Array.isArray(items)) items = items ? [items] : [];
+  return items.map(function(it){
+    return {
+      id: 'row_' + Math.random().toString(36).slice(2,9),
+      tenCongTy: it.tenCongTy || '', diaChi: it.diaChi || '', nguoiGiao: it.nguoiGiao || '',
+      ngayThang: it.ngayThang || '', soPhieu: it.soPhieu || '', hoaDonSo: it.hoaDonSo || '',
+      tenHang: it.tenHang || '', dvt: it.dvt || '',
+      soLuong: (it.soLuong === undefined || it.soLuong === null) ? '' : it.soLuong,
+      donGia: (it.donGia === undefined || it.donGia === null) ? '' : it.donGia,
+      thanhTien: (it.thanhTien === undefined || it.thanhTien === null) ? '' : it.thanhTien
+    };
+  });
+}
+
+async function callGeminiVision(apiKey, model, base64, mimeType){
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+  const body = {
+    contents: [{
+      role: 'user',
+      parts: [
+        {text: OCR_PROMPT},
+        {inline_data: {mime_type: mimeType, data: base64}}
+      ]
+    }],
+    generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
+  };
+  let res;
+  try {
+    res = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  } catch(e){
+    throw new Error('Lỗi kết nối tới Gemini API (có thể do mạng hoặc CORS).');
+  }
+  const json = await res.json().catch(function(){ return null; });
+  if(!res.ok){
+    const msg = (json && json.error && json.error.message) || ('HTTP ' + res.status);
+    throw new Error('Gemini API lỗi: ' + msg);
+  }
+  const parts = (json && json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts) || [];
+  const text = parts.map(function(p){ return p.text || ''; }).join('');
+  return parseJsonSafely(text);
+}
+
+async function callClaudeVision(apiKey, model, base64, mimeType){
+  const url = 'https://api.anthropic.com/v1/messages';
+  const body = {
+    model: model,
+    max_tokens: 8000,
+    messages: [{
+      role: 'user',
+      content: [
+        {type:'image', source:{type:'base64', media_type: mimeType, data: base64}},
+        {type:'text', text: OCR_PROMPT}
+      ]
+    }],
+    output_config: {
+      format: {
+        type: 'json_schema',
+        schema: {
+          type: 'object',
+          properties: {
+            items: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  tenCongTy:{type:'string'}, diaChi:{type:'string'}, nguoiGiao:{type:'string'}, ngayThang:{type:'string'},
+                  soPhieu:{type:'string'}, hoaDonSo:{type:'string'}, tenHang:{type:'string'}, dvt:{type:'string'},
+                  soLuong:{type:'string'}, donGia:{type:'string'}, thanhTien:{type:'string'}
+                },
+                required: ['tenHang','soLuong','donGia','thanhTien'],
+                additionalProperties: false
+              }
+            }
+          },
+          required: ['items'],
+          additionalProperties: false
+        }
+      }
+    }
+  };
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify(body)
+    });
+  } catch(e){
+    throw new Error('Lỗi kết nối tới Claude API (có thể do mạng hoặc CORS). Lưu ý: gọi trực tiếp từ trình duyệt cần Anthropic cho phép truy cập trực tiếp từ browser.');
+  }
+  const json = await res.json().catch(function(){ return null; });
+  if(!res.ok){
+    const msg = (json && json.error && json.error.message) || ('HTTP ' + res.status);
+    throw new Error('Claude API lỗi: ' + msg);
+  }
+  const content = (json && json.content) || [];
+  const textBlock = content.find(function(b){ return b.type === 'text'; });
+  if(!textBlock) throw new Error('Không nhận được nội dung JSON từ Claude.');
+  const parsed = parseJsonSafely(textBlock.text);
+  return Array.isArray(parsed) ? parsed : (parsed.items || []);
+}
+
+async function tab3ProcessAll(){
+  const provider = $('#p3-provider').value;
+  const apiKey = $('#p3-api-key').value.trim();
+  const model = $('#p3-model').value.trim() || defaultModelFor(provider);
+  if(!apiKey){ showToast('Vui lòng nhập API Key trước khi xử lý.', 'warning'); return; }
+  const pending = tab3State.images.filter(function(i){ return i.status !== 'done'; });
+  if(pending.length === 0){ showToast('Không có ảnh nào cần xử lý.', 'info'); return; }
+
+  const btn = $('#p3-process-btn');
+  btn.disabled = true; btn.classList.add('opacity-60');
+  clearLog('log-tab3');
+
+  for(const img of pending){
+    img.status = 'processing';
+    renderTab3ImageList();
+    logTo('log-tab3', 'Đang gửi ảnh "' + img.file.name + '" tới ' + (provider === 'gemini' ? 'Gemini' : 'Claude') + ' (' + model + ')...', 'cmd');
+    try {
+      const base64 = img.dataUrl.split(',')[1];
+      const mimeType = img.file.type || 'image/jpeg';
+      const items = provider === 'gemini'
+        ? await callGeminiVision(apiKey, model, base64, mimeType)
+        : await callClaudeVision(apiKey, model, base64, mimeType);
+      const normalized = normalizeOcrItems(items);
+      tab3State.results = tab3State.results.concat(normalized);
+      img.status = 'done';
+      logTo('log-tab3', 'Đã trích xuất ' + normalized.length + ' dòng từ "' + img.file.name + '".', 'success');
+      showToast('Trích xuất thành công: ' + img.file.name, 'success');
+    } catch(err){
+      img.status = 'error';
+      logTo('log-tab3', 'Lỗi xử lý "' + img.file.name + '": ' + err.message, 'error');
+      showToast('Lỗi xử lý ảnh ' + img.file.name + ': ' + err.message, 'error');
+    }
+    renderTab3ImageList();
+    renderTab3ResultsTable();
+  }
+  btn.disabled = false; btn.classList.remove('opacity-60');
+}
+
+const TAB3_FIELDS = ['tenCongTy','diaChi','nguoiGiao','ngayThang','soPhieu','hoaDonSo','tenHang','dvt','soLuong','donGia','thanhTien'];
+
+function renderTab3ResultsTable(){
+  const tbody = $('#p3-results-tbody');
+  if(tab3State.results.length === 0){
+    tbody.innerHTML = '<tr><td colspan="13" class="text-center text-slate-400 py-8">Chưa có dữ liệu. Hãy tải ảnh và bấm "Trích xuất dữ liệu".</td></tr>';
+    $('#p3-export-btn').disabled = true;
+    $('#p3-copy-btn').disabled = true;
+    return;
+  }
+  tbody.innerHTML = tab3State.results.map(function(row, idx){
+    const cells = TAB3_FIELDS.map(function(f){
+      return '<td class="border px-2 py-1 min-w-[90px]" contenteditable="true" data-id="' + row.id + '" data-field="' + f + '">' + escapeHtml(row[f]) + '</td>';
+    }).join('');
+    return '<tr data-id="' + row.id + '" class="hover:bg-emerald-50/50">' +
+      '<td class="border px-2 py-1 text-center text-slate-500">' + (idx+1) + '</td>' +
+      cells +
+      '<td class="border px-1 py-1 text-center"><button data-del-id="' + row.id + '" class="text-red-500 hover:text-red-700"><i data-lucide="trash-2" class="w-4 h-4"></i></button></td>' +
+      '</tr>';
+  }).join('');
+  $$('td[contenteditable="true"]', tbody).forEach(function(td){
+    td.addEventListener('blur', function(){
+      updateTab3Cell(td.getAttribute('data-id'), td.getAttribute('data-field'), td.textContent);
+    });
+  });
+  $$('button[data-del-id]', tbody).forEach(function(btn){
+    btn.addEventListener('click', function(){ deleteTab3Row(btn.getAttribute('data-del-id')); });
+  });
+  lucide.createIcons();
+  $('#p3-export-btn').disabled = false;
+  $('#p3-copy-btn').disabled = false;
+}
+
+function updateTab3Cell(id, field, value){
+  const row = tab3State.results.find(function(r){ return r.id === id; });
+  if(row) row[field] = value.trim();
+}
+
+function deleteTab3Row(id){
+  tab3State.results = tab3State.results.filter(function(r){ return r.id !== id; });
+  renderTab3ResultsTable();
+}
+
+$('#p3-add-row-btn').addEventListener('click', function(){
+  tab3State.results.push({id:'row_' + Math.random().toString(36).slice(2,9), tenCongTy:'', diaChi:'', nguoiGiao:'', ngayThang:'', soPhieu:'', hoaDonSo:'', tenHang:'', dvt:'', soLuong:'', donGia:'', thanhTien:''});
+  renderTab3ResultsTable();
+});
+
+$('#p3-clear-btn').addEventListener('click', function(){
+  if(tab3State.results.length && !confirm('Xóa toàn bộ dữ liệu đã trích xuất?')) return;
+  tab3State.results = [];
+  renderTab3ResultsTable();
+});
+
+$('#p3-export-btn').addEventListener('click', function(){
+  try {
+    const headers = ['STT','Tên công ty','Địa chỉ','Người giao','Ngày tháng','Số phiếu','Hóa đơn số','Tên hàng','ĐVT','Số lượng','Đơn giá','Thành tiền'];
+    const aoa = [headers];
+    tab3State.results.forEach(function(r, idx){
+      aoa.push([idx+1, r.tenCongTy, r.diaChi, r.nguoiGiao, r.ngayThang, r.soPhieu, r.hoaDonSo, r.tenHang, r.dvt,
+        (isNaN(Number(r.soLuong)) || r.soLuong === '') ? r.soLuong : Number(r.soLuong),
+        (isNaN(Number(r.donGia)) || r.donGia === '') ? r.donGia : Number(r.donGia),
+        (isNaN(Number(r.thanhTien)) || r.thanhTien === '') ? r.thanhTien : Number(r.thanhTien)]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [{wch:5},{wch:26},{wch:28},{wch:16},{wch:12},{wch:12},{wch:12},{wch:26},{wch:8},{wch:10},{wch:14},{wch:14}];
+    headers.forEach(function(h, ci){
+      const ref = XLSX.utils.encode_cell({r:0, c:ci});
+      if(ws[ref]) ws[ref].s = { font:{bold:true, color:{rgb:'FFFFFFFF'}}, fill:{fgColor:{rgb:'FF059669'}}, alignment:{horizontal:'center'} };
+    });
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Phieu_Nhap_Kho');
+    const out = XLSX.write(wb, {bookType:'xlsx', type:'array', cellStyles:true});
+    saveAs(new Blob([out], {type:'application/octet-stream'}), 'Phieu_Nhap_Kho_' + Date.now() + '.xlsx');
+    showToast('Đã xuất file Excel.', 'success');
+  } catch(err){
+    showToast('Lỗi khi xuất Excel: ' + err.message, 'error');
+  }
+});
+
+$('#p3-copy-btn').addEventListener('click', async function(){
+  try {
+    const headers = ['STT','Tên công ty','Địa chỉ','Người giao','Ngày tháng','Số phiếu','Hóa đơn số','Tên hàng','ĐVT','Số lượng','Đơn giá','Thành tiền'];
+    const lines = [headers.join('\t')];
+    tab3State.results.forEach(function(r, idx){
+      lines.push([idx+1, r.tenCongTy, r.diaChi, r.nguoiGiao, r.ngayThang, r.soPhieu, r.hoaDonSo, r.tenHang, r.dvt, r.soLuong, r.donGia, r.thanhTien].join('\t'));
+    });
+    await navigator.clipboard.writeText(lines.join('\n'));
+    showToast('Đã copy dữ liệu vào Clipboard.', 'success');
+  } catch(err){
+    showToast('Không thể copy vào Clipboard: ' + err.message, 'error');
+  }
+});
+
+/* =====================================================================
+   KHỞI TẠO ỨNG DỤNG
+====================================================================== */
+if(typeof XLSX === 'undefined' || typeof JSZip === 'undefined' || typeof saveAs === 'undefined' || typeof lucide === 'undefined'){
+  document.body.insertAdjacentHTML('afterbegin', '<div style="background:#fef2f2;color:#991b1b;padding:12px;text-align:center;font-weight:600;">⚠ Không tải được một số thư viện cần thiết (Tailwind/SheetJS/JSZip/FileSaver/Lucide). Vui lòng kiểm tra kết nối Internet rồi tải lại trang.</div>');
+} else {
+  lucide.createIcons();
+  switchTab('tab1');
+  tab3LoadSavedConfig();
+  renderTab3ResultsTable();
+  setDefaultDates();
+  initApiBaseField();
+  initFolderSaveUI();
+}
+</script>
+</body>
+</html>

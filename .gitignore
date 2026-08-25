@@ -1,0 +1,11 @@
+# Dữ liệu hóa đơn thật xuất ra khi chạy app — KHÔNG public lên GitHub
+Du_Lieu_Hoa_Don/
+*.zip
+Bang_Ke_Hoa_Don_*.xlsx
+Du_Lieu_Hoa_Don_*.zip
+Ket_Qua_Tra_Cuu_MST*.xlsx
+Phieu_Nhap_Kho_*.xlsx
+
+# File hệ thống
+Thumbs.db
+.DS_Store
