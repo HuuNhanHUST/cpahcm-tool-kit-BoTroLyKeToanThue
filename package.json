@@ -1,0 +1,46 @@
+{
+  "name": "bo-tro-ly-ke-toan-thue",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bo Tro Ly Ke Toan & Thue Tu Dong Toan Dien",
+  "main": "main.js",
+  "author": "HuuNhanHUST",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.cpahcm.botrolyketoanthue",
+    "productName": "BoTroLyKeToanThue",
+    "files": [
+      "main.js",
+      "BoTroLyKeToanThue.html",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "directories": {
+      "output": "dist_installer"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Bo Tro Ly Ke Toan Thue"
+    }
+  }
+}

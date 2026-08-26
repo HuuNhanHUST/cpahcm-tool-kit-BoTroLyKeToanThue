@@ -160,7 +160,7 @@
               <div>
                 <label class="text-[11px] text-slate-500">API Base URL (ghi đè khi dùng Proxy CORS nội bộ)</label>
                 <input id="p1-api-base" type="text" placeholder="https://hoadondientu.gdt.gov.vn" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-1.5 text-xs outline-none focus:ring-2 focus:ring-emerald-500">
-                <p class="text-[10px] text-slate-400 mt-1">Bắt buộc chạy qua Proxy để lấy Captcha & đăng nhập (cổng Thuế chặn CORS + cần cookie phiên). Chạy file <code class="bg-slate-100 px-1 rounded">proxy.js</code> đi kèm (lệnh <code class="bg-slate-100 px-1 rounded">node proxy.js</code>) rồi dán <code class="bg-slate-100 px-1 rounded">http://localhost:8787</code> vào đây trước khi bấm "Lấy mã Captcha".</p>
+                <p id="p1-api-base-help" class="text-[10px] text-slate-400 mt-1">Bắt buộc chạy qua Proxy để lấy Captcha & đăng nhập (cổng Thuế chặn CORS + cần cookie phiên). Chạy file <code class="bg-slate-100 px-1 rounded">proxy.js</code> đi kèm (lệnh <code class="bg-slate-100 px-1 rounded">node proxy.js</code>) rồi dán <code class="bg-slate-100 px-1 rounded">http://localhost:8787</code> vào đây trước khi bấm "Lấy mã Captcha".</p>
               </div>
               <div>
                 <label class="text-[11px] text-slate-500">Delay khi tra soát MST (ms)</label>
@@ -1025,6 +1025,32 @@ async function fetchInvoiceFilesWithFallback(token, inv, direction){
   }
 }
 
+/* Trích danh sách mặt hàng (<DSHHDVu><HHDVu>...) từ nội dung invoice.xml gốc — đã kiểm chứng
+   cấu trúc này qua dữ liệu thật lấy được trong phiên làm việc (tên hàng, đơn vị tính, số lượng,
+   đơn giá, thuế suất, thành tiền). Chỉ hoạt động với XML gốc thật, KHÔNG áp dụng cho XML dự
+   phòng (không có chi tiết mặt hàng, chỉ có tổng tiền hóa đơn). */
+function parseLineItemsFromXml(xmlString){
+  try {
+    const doc = new DOMParser().parseFromString(xmlString, 'text/xml');
+    if(doc.getElementsByTagName('parsererror').length > 0) return [];
+    const items = [];
+    const nodes = doc.getElementsByTagName('HHDVu');
+    for(let i = 0; i < nodes.length; i++){
+      const node = nodes[i];
+      function get(tag){ const els = node.getElementsByTagName(tag); return els.length > 0 ? (els[0].textContent || '').trim() : ''; }
+      const tenHang = get('THHDVu');
+      if(!tenHang) continue; // dòng không có tên hàng (VD dòng chiết khấu tổng) — bỏ qua
+      items.push({
+        stt: get('STT'), tenHang: tenHang, dvt: get('DVTinh'),
+        soLuong: get('SLuong'), donGia: get('DGia'), thueSuat: get('TSuat'), thanhTien: get('ThTien')
+      });
+    }
+    return items;
+  } catch(err){
+    return [];
+  }
+}
+
 function buildInvoiceFileName(inv){
   let dateStr = '';
   const tdlap = inv.tdlap || '';
@@ -1118,10 +1144,10 @@ function isExcludedFromTotal(tthaiCode){
 }
 
 function buildSummaryWorkbook(rows){
-  const headers = ['STT','Loại HĐ','Mẫu số','Ký hiệu','Số hóa đơn','Ngày lập','Tên đối tác','MST đối tác','Địa chỉ đối tác','Tiền hàng (chưa thuế)','Tiền thuế','Tổng tiền thanh toán','Trạng thái HĐ','Kết quả kiểm tra','Trạng thái MST','Cảnh báo rủi ro'];
+  const headers = ['STT','Loại HĐ','Mẫu số','Ký hiệu','Số hóa đơn','Ngày lập','Tên đối tác','MST đối tác','Địa chỉ đối tác','Tiền hàng (chưa thuế)','Tiền thuế','Tổng tiền thanh toán','Trạng thái HĐ','Trạng thái MST','Cảnh báo rủi ro'];
   const aoa = [headers];
   rows.forEach(function(r){
-    aoa.push([r.stt, r.loai, r.mauSo, r.kyHieu, r.soHd, r.ngayLap, r.tenDoiTac, r.mstDoiTac, r.diaChi, r.tienHang, r.tienThue, r.tongTien, r.trangThaiHd, r.ketQuaKiemTra, r.trangThaiMst, r.canhBao]);
+    aoa.push([r.stt, r.loai, r.mauSo, r.kyHieu, r.soHd, r.ngayLap, r.tenDoiTac, r.mstDoiTac, r.diaChi, r.tienHang, r.tienThue, r.tongTien, r.trangThaiHd, r.trangThaiMst, r.canhBao]);
   });
 
   const totalRowIdx = rows.length + 1;
@@ -1131,10 +1157,10 @@ function buildSummaryWorkbook(rows){
     sumTienHang += r.tienHang; sumTienThue += r.tienThue; sumTongTien += r.tongTien;
   });
   const totalLabel = 'TỔNG CỘNG' + (excludedCount > 0 ? ' (đã loại ' + excludedCount + ' HĐ hủy/đã bị thay thế)' : '');
-  aoa.push([totalLabel, '', '', '', '', '', '', '', '', sumTienHang, sumTienThue, sumTongTien, '', '', '', '']);
+  aoa.push([totalLabel, '', '', '', '', '', '', '', '', sumTienHang, sumTienThue, sumTongTien, '', '', '']);
 
   const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols'] = [ {wch:5},{wch:10},{wch:8},{wch:10},{wch:12},{wch:12},{wch:30},{wch:14},{wch:30},{wch:18},{wch:14},{wch:18},{wch:22},{wch:30},{wch:16},{wch:26} ];
+  ws['!cols'] = [ {wch:5},{wch:10},{wch:8},{wch:10},{wch:12},{wch:12},{wch:30},{wch:14},{wch:30},{wch:18},{wch:14},{wch:18},{wch:22},{wch:16},{wch:26} ];
   ws['!merges'] = [{ s:{r:totalRowIdx, c:0}, e:{r:totalRowIdx, c:8} }];
 
   const headerStyle = { font:{bold:true, color:{rgb:'FFFFFFFF'}}, fill:{fgColor:{rgb:'FF059669'}}, alignment:{horizontal:'center', vertical:'center', wrapText:true}, border: thinBorderAll() };
@@ -1155,7 +1181,7 @@ function buildSummaryWorkbook(rows){
       const cellRef = XLSX.utils.encode_cell({r:rowIdx, c:ci});
       if(!ws[cellRef]) continue;
       const style = { border: thinBorderAll() };
-      if(ci === 14 || ci === 15){
+      if(ci === 13 || ci === 14){
         style.fill = {fgColor:{rgb: riskFill}};
         style.font = {bold: r.risky, color: {rgb: riskFontColor}};
       }
@@ -1178,6 +1204,31 @@ function buildSummaryWorkbook(rows){
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Bang_Ke_Hoa_Don');
   return wb;
+}
+
+function addLineItemsSheet(wb, lineItems){
+  const headers = ['Loại HĐ','Ký hiệu','Số hóa đơn','Ngày lập','Đối tác','MST đối tác','STT hàng','Tên hàng hóa/dịch vụ','ĐVT','Số lượng','Đơn giá','Thuế suất','Thành tiền'];
+  const aoa = [headers];
+  lineItems.forEach(function(it){
+    aoa.push([it.loai, it.kyHieu, it.soHd, it.ngayLap, it.doiTac, it.mstDoiTac, it.sttHang, it.tenHang, it.dvt, Number(it.soLuong)||it.soLuong, Number(it.donGia)||it.donGia, it.thueSuat, Number(it.thanhTien)||it.thanhTien]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols'] = [{wch:10},{wch:10},{wch:12},{wch:12},{wch:28},{wch:14},{wch:8},{wch:36},{wch:8},{wch:10},{wch:14},{wch:10},{wch:14}];
+  const headerStyle = { font:{bold:true, color:{rgb:'FFFFFFFF'}}, fill:{fgColor:{rgb:'FF0369A1'}}, alignment:{horizontal:'center', vertical:'center', wrapText:true}, border: thinBorderAll() };
+  headers.forEach(function(h, ci){
+    const cellRef = XLSX.utils.encode_cell({r:0, c:ci});
+    if(ws[cellRef]) ws[cellRef].s = headerStyle;
+  });
+  for(let ri = 0; ri < lineItems.length; ri++){
+    for(let ci = 0; ci < headers.length; ci++){
+      const cellRef = XLSX.utils.encode_cell({r:ri+1, c:ci});
+      if(!ws[cellRef]) continue;
+      const style = { border: thinBorderAll() };
+      if(ci === 9 || ci === 10 || ci === 12) style.numFmt = '#,##0';
+      ws[cellRef].s = style;
+    }
+  }
+  XLSX.utils.book_append_sheet(wb, ws, 'Chi_Tiet_Hang_Hoa');
 }
 
 /* Sau khi lấy đủ danh sách hóa đơn (Bước 1), tạm dừng cho người dùng chọn/bỏ từng hóa đơn
@@ -1336,13 +1387,27 @@ async function runPipeline(){
     }
     const zip = (excelOnly || folderSaveMode) ? null : new JSZip();
     const rows = [];
+    const lineItems = [];
     let stt = 1;
     let doneCount = 0;
     const total = purchaseInvoices.length + soldInvoices.length;
 
-    if(excelOnly) logTo('log-tab1', 'Chế độ "Chỉ lấy Excel": bỏ qua tải XML/HTML gốc.', 'cmd');
+    if(excelOnly) logTo('log-tab1', 'Chế độ "Chỉ lấy Excel": bỏ qua tải XML/HTML gốc (sẽ KHÔNG có sheet Chi Tiết Hàng Hóa vì cần đọc từ XML gốc).', 'cmd');
     if(folderSaveMode) logTo('log-tab1', 'Chế độ "Lưu vào thư mục": ghi trực tiếp vào "' + tab1State.folderHandle.name + '", tự bỏ qua hóa đơn đã có sẵn.', 'cmd');
     let xmlRealCount = 0, xmlFallbackCount = 0, skippedCount = 0;
+
+    function collectLineItems(inv, direction, partnerMst, partnerName, xmlText){
+      const items = parseLineItemsFromXml(xmlText);
+      const loaiLabel = direction === 'DAU_VAO' ? 'Đầu vào' : 'Đầu ra';
+      items.forEach(function(it){
+        lineItems.push({
+          loai: loaiLabel, kyHieu: inv.khhdon || '', soHd: inv.shdon || '', ngayLap: inv.tdlap || '',
+          doiTac: partnerName, mstDoiTac: partnerMst,
+          sttHang: it.stt, tenHang: it.tenHang, dvt: it.dvt, soLuong: it.soLuong, donGia: it.donGia,
+          thueSuat: it.thueSuat, thanhTien: it.thanhTien
+        });
+      });
+    }
 
     async function processInvoice(inv, direction, folderRoot, partnerMst, partnerName){
       const folderName = sanitizeFileName(partnerMst + '_' + partnerName);
@@ -1354,12 +1419,12 @@ async function runPipeline(){
           return;
         }
         const result = await fetchInvoiceFilesWithFallback(token, inv, direction);
-        if(result.real) xmlRealCount++; else xmlFallbackCount++;
+        if(result.real){ xmlRealCount++; if(result.files['invoice.xml']) collectLineItems(inv, direction, partnerMst, partnerName, result.files['invoice.xml']); } else xmlFallbackCount++;
         for(const name of Object.keys(result.files)) await fsWriteFile(invDir, name, result.files[name]);
         await sleep(350);
       } else {
         const result = await fetchInvoiceFilesWithFallback(token, inv, direction);
-        if(result.real) xmlRealCount++; else xmlFallbackCount++;
+        if(result.real){ xmlRealCount++; if(result.files['invoice.xml']) collectLineItems(inv, direction, partnerMst, partnerName, result.files['invoice.xml']); } else xmlFallbackCount++;
         const invoiceFolder = zip.folder(folderRoot).folder(folderName).folder(fileBase);
         Object.keys(result.files).forEach(function(name){ invoiceFolder.file(name, result.files[name]); });
         await sleep(350);
@@ -1434,6 +1499,8 @@ async function runPipeline(){
     setStepStatus(4, 'done');
 
     const wb = buildSummaryWorkbook(rows);
+    if(lineItems.length > 0) addLineItemsSheet(wb, lineItems);
+    logTo('log-tab1', lineItems.length > 0 ? 'Đã trích ' + lineItems.length + ' dòng chi tiết mặt hàng vào sheet riêng.' : 'Không có chi tiết mặt hàng để trích (không tải XML gốc, hoặc XML dự phòng không có mục này).', lineItems.length > 0 ? 'success' : 'info');
     const excelBuf = XLSX.write(wb, {bookType:'xlsx', type:'array', cellStyles:true});
 
     setProgress('p1-progress-bar', 'p1-progress-text', 100, 'Hoàn tất!');
@@ -1500,11 +1567,16 @@ function setDefaultDates(){
 }
 
 const P1_API_BASE_LS_KEY = 'p1_api_base_url';
+const IS_ELECTRON_APP = /Electron\//.test(navigator.userAgent);
 function initApiBaseField(){
   const el = $('#p1-api-base');
   el.value = localStorage.getItem(P1_API_BASE_LS_KEY) || 'http://localhost:8787';
   el.addEventListener('change', function(){ localStorage.setItem(P1_API_BASE_LS_KEY, el.value.trim()); checkProxyStatus(); });
   el.addEventListener('blur', function(){ localStorage.setItem(P1_API_BASE_LS_KEY, el.value.trim()); checkProxyStatus(); });
+  if (IS_ELECTRON_APP) {
+    const help = $('#p1-api-base-help');
+    if (help) help.innerHTML = 'Đang chạy trong ứng dụng cài đặt — Proxy CORS đã tự khởi động sẵn, không cần làm gì thêm. Chỉ sửa ô này nếu bạn chủ động đổi cổng khác.';
+  }
   checkProxyStatus();
 }
 

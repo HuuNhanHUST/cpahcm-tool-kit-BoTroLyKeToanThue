@@ -9,3 +9,7 @@ Phieu_Nhap_Kho_*.xlsx
 # File hệ thống
 Thumbs.db
 .DS_Store
+
+# Bản dựng phần mềm cài đặt (Electron) — quá nặng, không public lên GitHub
+node_modules/
+dist_installer/

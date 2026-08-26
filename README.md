@@ -20,12 +20,26 @@ Chụp ảnh phiếu nhập kho/hóa đơn bán lẻ/phiếu viết tay → AI (
 
 ## Cài đặt & chạy
 
+### Cách 1 — Phần mềm cài đặt (khuyến nghị)
+
+Đóng gói bằng Electron thành 1 ứng dụng Windows thật (`.exe`), có icon riêng, shortcut Start Menu/Desktop — **không cần mở trình duyệt, không cần tự chạy `proxy.js`** (đã gộp sẵn bên trong, tự khởi động khi mở app).
+
+- Người dùng cuối: chạy file cài đặt trong `dist_installer\` (vd. `BoTroLyKeToanThue Setup 1.0.0.exe`), cài xong mở từ Start Menu/Desktop như phần mềm bình thường.
+- Người phát triển (build lại sau khi sửa code):
+  ```
+  npm install        # chỉ cần chạy 1 lần đầu (hoặc khi đổi phiên bản electron)
+  npm run dist        # đóng gói ra dist_installer\...Setup....exe
+  ```
+  Muốn chạy thử nhanh không cần đóng gói: `npm start`.
+
+### Cách 2 — Web thuần (không cài đặt), như bản gốc
+
 1. Cần có [Node.js](https://nodejs.org/) đã cài trên máy (chỉ dùng cho proxy CORS của Tab 1).
 2. Bấm đúp file **`Chay_App.bat`** — tự khởi động proxy và mở app trong trình duyệt.
    - Hoặc chạy tay: `node proxy.js`, rồi mở `BoTroLyKeToanThue.html`.
 3. (Tùy chọn) Muốn proxy tự chạy ngầm mỗi khi mở máy: copy `start_proxy_hidden.vbs` vào thư mục Startup của Windows (`shell:startup`).
 
-Tab 2 và Tab 3 không cần proxy, mở file HTML là dùng được ngay.
+Tab 2 và Tab 3 không cần proxy, mở file HTML (Cách 2) hoặc app (Cách 1) là dùng được ngay.
 
 ## Vì sao cần proxy.js cho Tab 1?
 
@@ -38,4 +52,4 @@ Cổng `hoadondientu.gdt.gov.vn` chặn CORS và yêu cầu cookie phiên (chố
 
 ## Công nghệ
 
-Tailwind CSS, [xlsx-js-style](https://github.com/gitbrent/xlsx-js-style) (fork SheetJS hỗ trợ ghi màu ô), JSZip, FileSaver.js, Lucide Icons — toàn bộ qua CDN, không build step.
+Tailwind CSS, [xlsx-js-style](https://github.com/gitbrent/xlsx-js-style) (fork SheetJS hỗ trợ ghi màu ô), JSZip, FileSaver.js, Lucide Icons — toàn bộ qua CDN, không build step cho phần giao diện. Bản đóng gói cài đặt dùng [Electron](https://www.electronjs.org/) + [electron-builder](https://www.electron.build/) (`main.js`, `package.json`) — `main.js` chứa lại đúng logic proxy của `proxy.js`, tự chạy nền khi mở app.
